@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "LockIn — A/L Focus Guard",
+  "version": "1.7.0",
+  "description": "3-day strict website blocker, app-triggered focus lock, pure glassmorphism blur overlay, 2nd-shy analytics, 5s YouTube pause gate, and YouTube A/L Study Mode (Combined Maths, Physics & ICT).",
+  "permissions": [
+    "storage",
+    "tabs",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*",
+    "http://127.0.0.1:47831/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "LockIn",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["quotes_singlish.js", "blur_guard.js", "content_blocker.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "js": ["content_youtube.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["blocked.html", "blocked.js", "quotes_singlish.js"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

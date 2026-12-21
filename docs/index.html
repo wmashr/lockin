@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LockIn — Distraction-Free A/L Focus Blocker for Windows &amp; Chrome</title>
+  <meta name="description" content="LockIn — Ultra-lightweight Windows & Chrome focus blocker for GCE A/L students (Combined Maths, Physics & ICT). Native Windows Acrylic blur overlays, searchable app lock rules, YouTube A/L filter, and local bento dashboard." />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="icon" type="image/png" href="./icon-256.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Outfit"', '"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            flame: '#ff5212',
+            tangerine: '#ff6f28',
+            ink: '#121318',
+            cream: '#fff9f5',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      background-color: #fff8f4;
+      color: #121318;
+      overflow-x: hidden;
+    }
+    .hero-surface {
+      background: radial-gradient(circle at 72% 45%, #ff732c 0%, #ff5412 52%, #f53d08 100%);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-grid {
+      background-image:
+        linear-gradient(45deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+        linear-gradient(-45deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+      background-size: 96px 96px;
+    }
+    .orb-3d {
+      background: radial-gradient(circle at 30% 28%, #ff8442 0%, #ff4712 55%, #d62400 100%);
+      box-shadow:
+        0 24px 50px -12px rgba(214, 36, 0, 0.45),
+        inset -8px -10px 22px rgba(155, 16, 0, 0.35),
+        inset 6px 6px 18px rgba(255, 178, 130, 0.55);
+    }
+    .orb-soft {
+      background: radial-gradient(circle at 32% 30%, #ff935c 0%, #ff5c21 62%, #e03708 100%);
+      box-shadow:
+        0 20px 44px -12px rgba(224, 55, 8, 0.4),
+        inset -6px -8px 18px rgba(160, 20, 0, 0.25),
+        inset 6px 6px 16px rgba(255, 196, 160, 0.55);
+    }
+    .hero-character {
+      mask-image: radial-gradient(ellipse 84% 90% at 52% 58%, black 60%, transparent 98%);
+      -webkit-mask-image: radial-gradient(ellipse 84% 90% at 52% 58%, black 60%, transparent 98%);
+    }
+    .glass-stat {
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.08));
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-9px); }
+    }
+    .float-slow { animation: floatSlow 5.5s ease-in-out infinite; }
+    .float-delay { animation: floatSlow 6.8s ease-in-out 1.4s infinite; }
+  </style>
+</head>
+<body class="antialiased selection:bg-flame selection:text-white">
+
+  <!-- Soft Decorative Backdrop Blobs (matching reference frame) -->
+  <div class="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+    <div class="absolute -top-36 -left-32 w-[460px] h-[460px] rounded-full bg-[#ff7a3d]/20 blur-2xl"></div>
+    <div class="absolute top-[28%] -right-36 w-[500px] h-[500px] rounded-full bg-[#ff6624]/18 blur-2xl"></div>
+    <div class="absolute bottom-[-120px] left-[22%] w-[420px] h-[420px] rounded-full bg-[#ff9b6a]/15 blur-3xl"></div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- HERO SHOWCASE CARD (INSPIRED BY KNOWLEDGE FLOW REFERENCE) -->
+  <!-- ========================================================= -->
+  <div class="max-w-[1260px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-16">
+    <div class="relative">
+
+      <!-- Floating 3D Red-Orange Spheres Overlapping Hero Corners -->
+      <div class="orb-3d float-slow hidden md:block absolute -top-5 -right-5 lg:-right-8 w-24 h-24 lg:w-32 lg:h-32 rounded-full z-20 pointer-events-none"></div>
+      <div class="orb-soft float-delay hidden md:block absolute bottom-12 -left-6 lg:-left-9 w-20 h-20 lg:w-24 lg:h-24 rounded-full z-20 pointer-events-none"></div>
+
+      <section class="hero-surface rounded-[34px] sm:rounded-[42px] shadow-[0_32px_90px_-24px_rgba(245,61,8,0.45)] text-white">
+        <div class="hero-grid px-6 sm:px-10 lg:px-14 pt-6 sm:pt-8 pb-0">
+
+          <!-- TOP FLOATING NAVBAR INSIDE HERO -->
+          <header class="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-white/15">
+            <a href="#" class="flex items-center gap-2.5 group">
+              <img src="./icon.svg" alt="LockIn icon" class="w-10 h-10 rounded-xl shadow-md group-hover:scale-105 transition" />
+              <span class="font-display font-extrabold text-xl tracking-tight">LockIn</span>
+            </a>
+
+            <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-white/90">
+              <a href="#features" class="hover:text-white transition">Features</a>
+              <a href="#how-it-works" class="hover:text-white transition">How It Works</a>
+              <a href="#download" class="hover:text-white transition">Setup</a>
+              <span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 border border-white/20 text-xs font-semibold text-white">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span>
+                v1.7.0 · Windows 10/11
+              </span>
+            </nav>
+
+            <div class="flex items-center gap-2.5">
+              <a href="./LockIn-Setup-Guide.pdf" target="_blank" rel="noopener"
+                 class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-semibold transition">
+                <span>PDF Guide</span>
+              </a>
+              <a href="https://github.com/wmashr/lockin" target="_blank" rel="noopener"
+                 class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-semibold transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.36 1.12 2.94.85.09-.67.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.73 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.42.2 2.47.1 2.73.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.04 10.04 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z"/></svg>
+                <span>GitHub</span>
+              </a>
+              <a href="https://github.com/wmashr/lockin/releases/latest/download/LockIn-v1.7.0-Windows.zip"
+                 class="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full bg-ink hover:bg-black text-white transition shadow-md" title="Download LockIn All-in-One ZIP">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+              </a>
+            </div>
+          </header>
+
+          <!-- HERO 2-COLUMN CONTENT -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end pt-10 lg:pt-12">
+
+            <!-- LEFT HERO COPY & CTAs -->
+            <div class="lg:col-span-6 pb-10 lg:pb-14 z-10">
+              <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 border border-white/25 text-xs font-semibold tracking-wide mb-5">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <span>GCE A/L · Combined Maths • Physics • ICT</span>
+              </div>
+
+              <h1 class="font-display font-extrabold text-5xl sm:text-6xl lg:text-[72px] leading-[1.01] tracking-tight mb-5">
+                LockIn<br/>Your Focus
+              </h1>
+
+              <p class="text-white/90 text-sm sm:text-base leading-relaxed max-w-md mb-8">
+                Blur distracting Windows desktop apps in-place, filter non-study YouTube automatically, and track your real A/L study streak—all in one lightweight 1 MB Rust app.
+              </p>
+
+              <!-- Primary & Secondary Pill Buttons (Exact Reference Style) -->
+              <div class="flex flex-wrap items-center gap-3 mb-10">
+                <a href="https://github.com/wmashr/lockin/releases/latest/download/LockIn-v1.7.0-Windows.zip"
+                   class="inline-flex items-center gap-3 pl-6 pr-2.5 py-2.5 rounded-full bg-ink hover:bg-black text-white font-bold text-sm shadow-xl transition hover:-translate-y-0.5">
+                  <span>Download Setup ZIP</span>
+                  <span class="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M7 17 17 7M7 7h10v10"/></svg>
+                  </span>
+                </a>
+                <a href="https://github.com/wmashr/lockin/releases/latest/download/LockIn-Extension-v1.7.0.zip"
+                   class="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white/15 hover:bg-white/25 border border-white/35 text-white font-semibold text-sm transition">
+                  <span>Extension Folder (.zip)</span>
+                </a>
+                <a href="./LockIn-Setup-Guide.pdf" target="_blank" rel="noopener"
+                   class="inline-flex items-center gap-1.5 px-4 py-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-white font-semibold text-xs transition">
+                  <span>PDF Setup Guide</span>
+                </a>
+              </div>
+
+              <!-- Bottom-Left Frosted Stats Block (Exact Reference Motif) -->
+              <div class="glass-stat inline-grid grid-cols-3 gap-5 sm:gap-7 rounded-2xl px-5 sm:px-6 py-4">
+                <div>
+                  <div class="font-display font-extrabold text-2xl sm:text-3xl leading-none">1.0 MB</div>
+                  <div class="text-[11px] sm:text-xs text-white/80 font-medium mt-1">Single Rust Setup</div>
+                </div>
+                <div>
+                  <div class="font-display font-extrabold text-2xl sm:text-3xl leading-none flex items-center gap-1">
+                    <span class="text-amber-200 text-xl">★</span>100%
+                  </div>
+                  <div class="text-[11px] sm:text-xs text-white/80 font-medium mt-1">Local &amp; Private</div>
+                </div>
+                <div>
+                  <div class="font-display font-extrabold text-2xl sm:text-3xl leading-none">3×20m</div>
+                  <div class="text-[11px] sm:text-xs text-white/80 font-medium mt-1">Daily Meal Breaks</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- RIGHT HERO 3D LAYERED PRODUCT VISUAL -->
+            <div class="lg:col-span-6 pb-12 lg:pb-14 flex items-center justify-center lg:justify-end relative">
+              <div class="relative w-full max-w-[470px]">
+                <!-- Subtle Warm Glow Behind Visual -->
+                <div class="absolute inset-6 rounded-full bg-amber-300/35 blur-3xl pointer-events-none"></div>
+
+                <!-- Main Floating 3D Bento Preview Card -->
+                <div class="relative bg-white/95 text-ink rounded-[30px] p-5 sm:p-6 shadow-[0_30px_70px_-15px_rgba(110,20,0,0.42)] border border-white/80 transform lg:rotate-1 hover:rotate-0 transition duration-500">
+                  <!-- Fake Window Top Dots + Live Badge -->
+                  <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-1.5">
+                      <span class="w-2.5 h-2.5 rounded-full bg-[#ff5f56]"></span>
+                      <span class="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]"></span>
+                      <span class="w-2.5 h-2.5 rounded-full bg-[#27c93f]"></span>
+                      <span class="ml-2 text-[11px] font-bold text-neutral-400">LockIn Dashboard</span>
+                    </div>
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                      GUARD ACTIVE
+                    </span>
+                  </div>
+
+                  <!-- Search Apps Pill Preview -->
+                  <div class="flex items-center gap-2 bg-[#f5f6f8] rounded-full px-3.5 py-2 mb-4 border border-black/[0.05]">
+                    <svg class="w-3.5 h-3.5 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <span class="text-xs text-neutral-500 font-medium">Search apps to block or trigger...</span>
+                  </div>
+
+                  <!-- Mini Pastel Bento Row -->
+                  <div class="grid grid-cols-2 gap-3 mb-3.5">
+                    <div class="bg-[#d6e6e2] rounded-2xl p-3.5">
+                      <div class="flex items-center justify-between text-[10px] font-bold text-ink/70 mb-2">
+                        <span>A/L Study Lock</span>
+                        <span class="px-1.5 py-0.5 rounded-full bg-white text-ink">LIVE</span>
+                      </div>
+                      <div class="font-display font-extrabold text-xl text-ink tabular-nums">01:48:22</div>
+                      <div class="text-[10px] text-ink/60 truncate mt-0.5">Combined Maths · Integration</div>
+                    </div>
+                    <div class="bg-[#fbd4eb] rounded-2xl p-3.5">
+                      <div class="flex items-center justify-between text-[10px] font-bold text-ink/70 mb-2">
+                        <span>App Focus Lock</span>
+                        <span class="px-1.5 py-0.5 rounded-full bg-white text-ink">2 rules</span>
+                      </div>
+                      <div class="font-display font-extrabold text-xl text-ink tabular-nums">00:44:59</div>
+                      <div class="text-[10px] text-ink/60 truncate mt-0.5">WhatsApp · Blurred in-place</div>
+                    </div>
+                  </div>
+
+                  <!-- Dark Acrylic Blur Overlay Mini Card -->
+                  <div class="rounded-2xl bg-gradient-to-br from-[#1b1614] via-[#261b15] to-[#141317] text-white p-4 flex items-center justify-between gap-3 shadow-inner">
+                    <div>
+                      <div class="text-[10px] font-bold tracking-widest uppercase text-amber-300/90">NATIVE ACRYLIC OVERLAY</div>
+                      <div class="font-display font-bold text-base mt-0.5">WhatsApp Locked</div>
+                      <div class="text-[11px] text-white/65">Foxit PDF study session active</div>
+                    </div>
+                    <div class="text-right">
+                      <div class="font-display font-extrabold text-lg tabular-nums text-white">44:59</div>
+                      <span class="inline-block mt-1 px-2.5 py-0.5 rounded-full border border-white/25 text-[10px] font-semibold text-white/85">Close App</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Floating Pinned Extension Pill (Top Right) -->
+                <div class="float-slow hidden sm:flex items-center gap-2.5 absolute -top-5 -right-3 bg-ink text-white rounded-2xl px-3.5 py-2.5 shadow-2xl border border-white/15">
+                  <div class="flex flex-col items-center leading-none pr-2 border-r border-white/15">
+                    <span class="font-display font-extrabold text-sm">223</span>
+                    <span class="text-[8px] font-bold uppercase tracking-wider text-white/75">Days</span>
+                  </div>
+                  <div class="text-[11px] leading-tight">
+                    <div class="font-bold">Pinned Counter</div>
+                    <div class="text-white/60 text-[10px]">Chrome Toolbar</div>
+                  </div>
+                </div>
+
+                <!-- Floating YouTube A/L Filter Badge (Bottom Left) -->
+                <div class="float-delay hidden sm:flex items-center gap-2.5 absolute -bottom-5 -left-4 bg-white text-ink rounded-2xl px-4 py-2.5 shadow-2xl border border-black/[0.06]">
+                  <span class="w-8 h-8 rounded-xl bg-[#fee7a0] flex items-center justify-center text-ink">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                  </span>
+                  <div class="text-[11px] leading-tight">
+                    <div class="font-bold">A/L YouTube Filter</div>
+                    <div class="text-neutral-500 text-[10px]">Shorts &amp; Distractions Blocked</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Center Mouse Scroll Cue -->
+          <a href="#features" aria-label="Scroll to features"
+             class="hidden lg:flex items-center justify-center w-9 h-12 rounded-full border border-white/35 bg-white/10 hover:bg-white/20 absolute bottom-5 left-1/2 -translate-x-1/2 transition z-20">
+            <span class="w-1.5 h-2.5 rounded-full bg-white animate-bounce"></span>
+          </a>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- FEATURES BENTO GRID                                       -->
+  <!-- ========================================================= -->
+  <section id="features" class="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
+    <div class="text-center max-w-2xl mx-auto mb-14">
+      <span class="inline-block px-3.5 py-1 rounded-full bg-flame/10 text-flame font-bold text-xs uppercase tracking-wider mb-3">Built For Real Focus</span>
+      <h2 class="font-display font-extrabold text-3xl sm:text-4xl lg:text-5xl tracking-tight text-ink">
+        Lock out distractions.<br/>Keep your study flow.
+      </h2>
+      <p class="text-neutral-600 mt-4 text-sm sm:text-base">
+        Designed specifically for GCE A/L Combined Maths, Physics, and ICT students who study on Windows laptops and YouTube.
+      </p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <!-- Feature 1 -->
+      <div class="bg-white rounded-[28px] p-7 border border-black/[0.05] shadow-[0_10px_34px_-16px_rgba(18,19,24,0.12)] hover:-translate-y-1 transition">
+        <div class="w-12 h-12 rounded-2xl bg-[#ffe8dd] text-flame flex items-center justify-center mb-5">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </div>
+        <h3 class="font-display font-bold text-xl text-ink mb-2">Instant App Search &amp; Rules</h3>
+        <p class="text-sm text-neutral-600 leading-relaxed">
+          Search open windows, Microsoft Store apps, and `.exe` processes in milliseconds. Opening a study app (like CombinedMaths Player or Foxit PDF) locks chosen distractions while it runs and after closing.
+        </p>
+      </div>
+
+      <!-- Feature 2 -->
+      <div class="bg-white rounded-[28px] p-7 border border-black/[0.05] shadow-[0_10px_34px_-16px_rgba(18,19,24,0.12)] hover:-translate-y-1 transition">
+        <div class="w-12 h-12 rounded-2xl bg-[#d6e6e2] text-ink flex items-center justify-center mb-5">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+        </div>
+        <h3 class="font-display font-bold text-xl text-ink mb-2">Reboot-Safe Acrylic Blur</h3>
+        <p class="text-sm text-neutral-600 leading-relaxed">
+          Blocked desktop apps are covered with a native Windows DWM Acrylic Blur overlay instead of losing unsaved work. A silent Windows Service watchdog keeps protection active across restarts.
+        </p>
+      </div>
+
+      <!-- Feature 3 -->
+      <div class="bg-white rounded-[28px] p-7 border border-black/[0.05] shadow-[0_10px_34px_-16px_rgba(18,19,24,0.12)] hover:-translate-y-1 transition">
+        <div class="w-12 h-12 rounded-2xl bg-[#fbd4eb] text-ink flex items-center justify-center mb-5">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        </div>
+        <h3 class="font-display font-bold text-xl text-ink mb-2">Smart A/L YouTube Filter</h3>
+        <p class="text-sm text-neutral-600 leading-relaxed">
+          Preloaded with Sri Lankan A/L teachers, channels &amp; syllabus keywords. Watching a lesson triggers your focus lock, blocks Shorts &amp; distracting videos, with an optional Gemini AI fallback.
+        </p>
+      </div>
+
+      <!-- Feature 4 -->
+      <div class="bg-white rounded-[28px] p-7 border border-black/[0.05] shadow-[0_10px_34px_-16px_rgba(18,19,24,0.12)] hover:-translate-y-1 transition">
+        <div class="w-12 h-12 rounded-2xl bg-[#fee7a0] text-ink flex items-center justify-center mb-5">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        </div>
+        <h3 class="font-display font-bold text-xl text-ink mb-2">Strict Locks &amp; Cooldowns</h3>
+        <p class="text-sm text-neutral-600 leading-relaxed">
+          Lock tempting sites for 1, 3, or 7 days with no early bypass. Global blocked sites have a 3-hour removal cooldown and apps have a 1-hour cooldown—plus 3×20m daily Meal Breaks.
+        </p>
+      </div>
+
+      <!-- Feature 5 -->
+      <div class="bg-white rounded-[28px] p-7 border border-black/[0.05] shadow-[0_10px_34px_-16px_rgba(18,19,24,0.12)] hover:-translate-y-1 transition">
+        <div class="w-12 h-12 rounded-2xl bg-[#dcd4f6] text-ink flex items-center justify-center mb-5">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        </div>
+        <h3 class="font-display font-bold text-xl text-ink mb-2">Pinned Toolbar Days Counter</h3>
+        <p class="text-sm text-neutral-600 leading-relaxed">
+          Pin the Chrome/Brave extension to see a crisp live countdown of days left to your A/L exam right in your browser toolbar, plus active lock timers on hover.
+        </p>
+      </div>
+
+      <!-- Feature 6 -->
+      <div class="bg-white rounded-[28px] p-7 border border-black/[0.05] shadow-[0_10px_34px_-16px_rgba(18,19,24,0.12)] hover:-translate-y-1 transition">
+        <div class="w-12 h-12 rounded-2xl bg-[#ffe8dd] text-flame flex items-center justify-center mb-5">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>
+        </div>
+        <h3 class="font-display font-bold text-xl text-ink mb-2">Light &amp; Dark Bento Dashboard</h3>
+        <p class="text-sm text-neutral-600 leading-relaxed">
+          Manage everything locally at <code class="text-xs bg-neutral-100 px-1.5 py-0.5 rounded">127.0.0.1:47831</code> with Light &amp; Dark mode, an interactive Study Calendar, subject split charts, and AI Daily Work Reviews.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================= -->
+  <!-- HOW IT WORKS (3-STEP SETUP)                               -->
+  <!-- ========================================================= -->
+  <section id="how-it-works" class="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-14">
+    <div class="bg-white rounded-[36px] p-8 sm:p-12 border border-black/[0.05] shadow-[0_16px_50px_-22px_rgba(18,19,24,0.12)]">
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+        <div>
+          <span class="inline-block px-3.5 py-1 rounded-full bg-flame/10 text-flame font-bold text-xs uppercase tracking-wider mb-3">Quick Start</span>
+          <h2 class="font-display font-extrabold text-3xl sm:text-4xl tracking-tight text-ink">Up and running in 60 seconds</h2>
+        </div>
+        <p class="text-sm text-neutral-500 max-w-sm">No accounts, no cloud tracking, and cleanly uninstallable anytime via Windows Settings → Apps.</p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="rounded-3xl bg-[#fff8f4] p-6 border border-flame/10">
+          <div class="font-display font-black text-4xl text-flame mb-3">01</div>
+          <h3 class="font-display font-bold text-lg text-ink mb-2">Extract ZIP &amp; Run Setup</h3>
+          <p class="text-sm text-neutral-600 leading-relaxed">
+            Download &amp; extract <code class="bg-white px-1.5 py-0.5 rounded text-xs">LockIn-v1.7.0-Windows.zip</code> (includes the installer, extension folder &amp; PDF guide). Double-click <code class="bg-white px-1.5 py-0.5 rounded text-xs">ALFocus-Setup.exe</code> and click Yes.
+          </p>
+        </div>
+
+        <div class="rounded-3xl bg-[#fff8f4] p-6 border border-flame/10">
+          <div class="font-display font-black text-4xl text-flame mb-3">02</div>
+          <h3 class="font-display font-bold text-lg text-ink mb-2">Load Extension Folder</h3>
+          <p class="text-sm text-neutral-600 leading-relaxed">
+            Open <code class="bg-white px-1.5 py-0.5 rounded text-xs">chrome://extensions</code>, turn on <strong>Developer mode</strong>, click <strong>Load unpacked</strong>, and select the included <code class="bg-white px-1.5 py-0.5 rounded text-xs">extension</code> folder (see the illustrated PDF guide inside).
+          </p>
+        </div>
+
+        <div class="rounded-3xl bg-[#fff8f4] p-6 border border-flame/10">
+          <div class="font-display font-black text-4xl text-flame mb-3">03</div>
+          <h3 class="font-display font-bold text-lg text-ink mb-2">Pick Apps &amp; Add Quotes</h3>
+          <p class="text-sm text-neutral-600 leading-relaxed">
+            Open <code class="bg-white px-1.5 py-0.5 rounded text-xs">http://127.0.0.1:47831</code>, search apps to lock, and optionally generate your own custom focus quotes with Gemini in Settings.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================= -->
+  <!-- BOTTOM DOWNLOAD CTA BANNER                                -->
+  <!-- ========================================================= -->
+  <section id="download" class="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20">
+    <div class="hero-surface rounded-[36px] p-8 sm:p-14 text-white text-center shadow-[0_28px_70px_-24px_rgba(245,61,8,0.45)]">
+      <div class="hero-grid -m-8 sm:-m-14 p-8 sm:p-14">
+        <span class="inline-block px-3.5 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold uppercase tracking-wider mb-4">
+          Open Source · MIT License · v1.7.0
+        </span>
+        <h2 class="font-display font-extrabold text-3xl sm:text-5xl tracking-tight max-w-2xl mx-auto">
+          Ready to LockIn for A/Ls?
+        </h2>
+        <p class="text-white/90 text-sm sm:text-base max-w-lg mx-auto mt-4 mb-8">
+          Includes the Windows installer, ready-to-load browser extension folder, and a step-by-step illustrated PDF Setup Guide.
+        </p>
+
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <a href="https://github.com/wmashr/lockin/releases/latest/download/LockIn-v1.7.0-Windows.zip"
+             class="inline-flex items-center gap-3 pl-6 pr-3 py-3 rounded-full bg-ink hover:bg-black text-white font-bold text-sm shadow-xl transition hover:-translate-y-0.5">
+            <span>Download All-in-One ZIP (v1.7.0)</span>
+            <span class="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+            </span>
+          </a>
+          <a href="https://github.com/wmashr/lockin/releases/latest/download/LockIn-Extension-v1.7.0.zip"
+             class="inline-flex items-center gap-2 px-5 py-3.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/30 text-white font-semibold text-sm transition">
+            <span>Extension Folder (.zip)</span>
+          </a>
+          <a href="./LockIn-Setup-Guide.pdf" target="_blank" rel="noopener"
+             class="inline-flex items-center gap-2 px-5 py-3.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-white font-semibold text-sm transition">
+            <span>PDF Guide</span>
+          </a>
+        </div>
+
+        <p class="text-xs text-white/75 mt-6">
+          Cleanly uninstall anytime via <strong>Windows Settings → Apps → LockIn</strong>.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500 border-t border-black/[0.06] pt-6">
+    <div class="flex items-center gap-2.5 font-semibold text-ink">
+      <img src="./icon.svg" alt="LockIn" class="w-6 h-6 rounded-md" />
+      <span>LockIn</span>
+      <span class="text-neutral-400">·</span>
+      <span class="text-neutral-500 font-normal">Built for GCE A/L Students</span>
+    </div>
+    <div class="flex items-center gap-5">
+      <a href="https://github.com/wmashr/lockin" target="_blank" rel="noopener" class="hover:text-ink transition">GitHub Repo</a>
+      <a href="https://github.com/wmashr/lockin/releases" target="_blank" rel="noopener" class="hover:text-ink transition">Releases</a>
+      <a href="https://github.com/wmashr/lockin/blob/main/LICENSE" target="_blank" rel="noopener" class="hover:text-ink transition">MIT License</a>
+    </div>
+  </footer>
+
+</body>
+</html>

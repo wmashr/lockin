@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ALFocus</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: radial-gradient(circle at 20% 20%, #16223d, #070b14 70%);
+    color: #f8fafc;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .glass {
+    max-width: 460px;
+    width: 100%;
+    background: rgba(15, 23, 42, 0.52);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 20px;
+    padding: 32px 28px;
+    text-align: center;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(28px);
+    -webkit-backdrop-filter: blur(28px);
+  }
+  .label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    color: rgba(226, 232, 240, 0.68);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .target {
+    font-size: 19px;
+    font-weight: 600;
+    color: #ffffff;
+    line-height: 1.35;
+    margin-bottom: 6px;
+    word-break: break-word;
+  }
+  .sub {
+    font-size: 13px;
+    color: rgba(203, 213, 225, 0.78);
+    line-height: 1.5;
+    margin-bottom: 22px;
+  }
+  .timer {
+    font-size: 38px;
+    font-weight: 300;
+    letter-spacing: 0.04em;
+    color: #ffffff;
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 22px;
+  }
+  .eye-row {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .eye-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    background: rgba(255, 255, 255, 0.07);
+    color: rgba(226, 232, 240, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .eye-btn:hover { background: rgba(255, 255, 255, 0.15); color: #ffffff; }
+  .quote-box {
+    display: none;
+    width: 100%;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    padding-top: 16px;
+    text-align: center;
+  }
+  .quote-box.show { display: block; }
+  .quote-text {
+    font-size: 14.5px;
+    color: rgba(248, 250, 252, 0.92);
+    line-height: 1.65;
+    margin-bottom: 12px;
+  }
+  .quote-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: rgba(148, 163, 184, 0.8);
+  }
+  .next-btn {
+    background: transparent;
+    color: rgba(226, 232, 240, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 6px;
+    padding: 3px 9px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .next-btn:hover { background: rgba(255, 255, 255, 0.1); color: #ffffff; }
+</style>
+</head>
+<body>
+<div class="glass">
+  <div class="label" id="reasonBadge">LOCKED</div>
+  <div class="target" id="targetInfo">Focus Session Active</div>
+  <div class="sub" id="message">Blocked while focus timer is active.</div>
+  <div class="timer" id="countdown">--:--:--</div>
+
+  <div class="eye-row">
+    <button type="button" class="eye-btn" id="eyeToggle" aria-label="Toggle reflection" title="Toggle reflection">
+      <span id="eyeIcon"></span>
+    </button>
+    <div class="quote-box" id="quoteBox">
+      <div class="quote-text" id="quoteText"></div>
+      <div class="quote-foot">
+        <span id="quoteMeta"></span>
+        <button type="button" class="next-btn" id="nextQuoteBtn">Next</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="quotes_singlish.js"></script>
+<script src="blocked.js"></script>
+</body>
+</html>

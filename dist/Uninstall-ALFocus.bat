@@ -1,0 +1,3 @@
+@echo off
+echo Requesting Administrator permission to cleanly uninstall ALFocus...
+powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath 'C:\Program Files\ALFocus\ALFocus.exe' -ArgumentList '--uninstall'"

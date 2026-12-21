@@ -1,0 +1,1688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LockIn — Focus Dashboard</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  // Apply saved dark/light theme before paint to avoid any flash
+  (function () {
+    const saved = localStorage.getItem('alfocus_theme');
+    if (saved === 'dark') document.documentElement.classList.add('dark');
+  })();
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        fontFamily: { sans: ['"Plus Jakarta Sans"', '"Segoe UI"', 'system-ui', 'sans-serif'] },
+        colors: {
+          canvas: 'var(--canvas)',
+          shell: 'var(--shell)',
+          card: 'var(--card)',
+          ink: 'var(--ink)',
+          'ink-inv': 'var(--ink-inv)',
+          muted: 'var(--muted)',
+          mint: 'var(--mint)',
+          blush: 'var(--blush)',
+          butter: 'var(--butter)',
+          lavender: 'var(--lavender)',
+          'circle-btn': 'var(--circle-btn)',
+        }
+      }
+    }
+  };
+</script>
+<script defer src="/alpine.min.js"></script>
+<style>
+  [x-cloak] { display: none !important; }
+  :root {
+    --canvas: #dce5e3;
+    --shell: #f6f6f7;
+    --card: #ffffff;
+    --ink: #15171c;
+    --ink-inv: #ffffff;
+    --muted: #6b7280;
+    --border: rgba(21, 23, 28, 0.06);
+    --mint: #d6e6e2;
+    --blush: #fbd4eb;
+    --butter: #fee7a0;
+    --lavender: #dcd4f6;
+    --circle-btn: #ffffff;
+    --bar-muted: #a6cec4;
+    --bar-empty: #eceef0;
+  }
+  html.dark {
+    --canvas: #0b0d12;
+    --shell: #12151e;
+    --card: #1a1e2a;
+    --ink: #f3f4f6;
+    --ink-inv: #11141c;
+    --muted: #98a2b3;
+    --border: rgba(255, 255, 255, 0.08);
+    --mint: #192d2a;
+    --blush: #301c2a;
+    --butter: #312716;
+    --lavender: #241f36;
+    --circle-btn: rgba(255, 255, 255, 0.12);
+    --bar-muted: #4b8f82;
+    --bar-empty: #242938;
+  }
+  body {
+    font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+    background: var(--canvas);
+    background-image:
+      radial-gradient(circle at 12% 18%, rgba(255,255,255,0.45) 0%, transparent 42%),
+      radial-gradient(circle at 88% 82%, rgba(255,255,255,0.35) 0%, transparent 45%);
+    color: var(--ink);
+    min-height: 100vh;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+  html.dark body {
+    background-image:
+      radial-gradient(circle at 14% 16%, rgba(99,102,241,0.08) 0%, transparent 44%),
+      radial-gradient(circle at 86% 84%, rgba(56,189,248,0.06) 0%, transparent 44%);
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .bdr { border: 1px solid var(--border); }
+  .app-dropdown {
+    box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px var(--border);
+  }
+  /* Custom thin scrollbars inside dropdowns */
+  .nice-scroll::-webkit-scrollbar { width: 6px; }
+  .nice-scroll::-webkit-scrollbar-thumb { background: rgba(128,136,152,0.28); border-radius: 999px; }
+  .nice-scroll::-webkit-scrollbar-track { background: transparent; }
+  /* Clean dark-mode native inputs */
+  html.dark input[type="date"] { color-scheme: dark; }
+  html.dark select option { background: #1a1e2a; color: #f3f4f6; }
+</style>
+</head>
+<body class="p-3 sm:p-5 lg:p-7 antialiased">
+
+<div x-data="alFocusApp()" x-init="init()" x-cloak
+     class="mx-auto max-w-[1220px] min-h-[calc(100vh-3.5rem)] bg-shell rounded-[32px] shadow-[0_24px_70px_-24px_rgba(0,0,0,0.28)] flex flex-col md:flex-row overflow-hidden bdr">
+
+  <!-- SLIM LEFT ICON SIDEBAR -->
+  <aside class="w-full md:w-[82px] bg-card border-b md:border-b-0 md:border-r border-black/[0.05] dark:border-white/[0.06] px-4 py-3 md:py-7 flex md:flex-col items-center justify-between gap-4 shrink-0">
+    <!-- LockIn Brand Icon -->
+    <button @click="tab = 'home'" title="LockIn Home" class="flex items-center justify-center w-11 h-11 rounded-2xl hover:scale-105 transition">
+      <img src="/icon.svg" alt="LockIn" class="w-10 h-10 rounded-xl shadow-sm" />
+    </button>
+
+    <!-- Primary 4 Icon Nav Items -->
+    <nav class="flex md:flex-col items-center gap-2.5">
+      <button @click="tab = 'home'" title="Overview"
+              :class="tab === 'home' ? 'bg-ink text-ink-inv shadow-md scale-105' : 'text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-ink'"
+              class="w-12 h-12 rounded-full flex items-center justify-center transition-all">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+          <rect x="4" y="4" width="6.5" height="6.5" rx="2"/>
+          <rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/>
+          <rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/>
+          <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/>
+        </svg>
+      </button>
+
+      <button @click="tab = 'rules'" title="Rules & App Blocking"
+              :class="tab === 'rules' ? 'bg-ink text-ink-inv shadow-md scale-105' : 'text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-ink'"
+              class="w-12 h-12 rounded-full flex items-center justify-center transition-all">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+      </button>
+
+      <button @click="tab = 'analytics'" title="Analytics & AI Coach"
+              :class="tab === 'analytics' ? 'bg-ink text-ink-inv shadow-md scale-105' : 'text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-ink'"
+              class="w-12 h-12 rounded-full flex items-center justify-center transition-all">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="3"/>
+          <path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>
+        </svg>
+      </button>
+
+      <button @click="tab = 'settings'" title="A/L Mode & Settings"
+              :class="tab === 'settings' ? 'bg-ink text-ink-inv shadow-md scale-105' : 'text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-ink'"
+              class="w-12 h-12 rounded-full flex items-center justify-center transition-all">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+      </button>
+    </nav>
+
+    <!-- Bottom Controls: Dark Mode Toggle + Live Status Dot -->
+    <div class="flex md:flex-col items-center gap-3">
+      <button @click="toggleDarkMode()" :title="darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
+              class="w-10 h-10 rounded-full bg-shell hover:bg-black/10 dark:hover:bg-white/10 text-ink flex items-center justify-center transition bdr">
+        <svg x-show="!darkMode" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+        </svg>
+        <svg x-show="darkMode" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2m-15.66 5.66-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+        </svg>
+      </button>
+
+      <div class="flex items-center justify-center" :title="connectionLabel">
+        <span class="relative flex h-3 w-3">
+          <span x-show="connectionState === 'ok'" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60"></span>
+          <span :class="{
+            'bg-emerald-500': connectionState === 'ok',
+            'bg-amber-400': connectionState === 'service',
+            'bg-rose-500': connectionState === 'offline'
+          }" class="relative inline-flex rounded-full h-3 w-3"></span>
+        </span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN CONTENT AREA -->
+  <main class="flex-1 p-5 sm:p-7 lg:p-9 overflow-y-auto">
+
+    <!-- TOP HEADER BAR (Title + Global App Search Pill + Meal Break Pill + Theme Toggle) -->
+    <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
+      <div>
+        <div class="flex items-center gap-3">
+          <h1 class="text-2xl sm:text-[28px] font-extrabold tracking-tight text-ink"
+              x-text="tab === 'home' ? 'Welcome back' : tab === 'rules' ? 'Rules & Blocking' : tab === 'analytics' ? 'Study Analytics' : 'A/L Mode & Settings'"></h1>
+          <span class="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-card text-muted bdr">
+            <span :class="connectionState === 'ok' ? 'bg-emerald-500' : connectionState === 'service' ? 'bg-amber-400' : 'bg-rose-500'" class="w-1.5 h-1.5 rounded-full"></span>
+            <span x-text="connectionLabel"></span>
+          </span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <!-- GLOBAL SEARCH BAR (Quick App Search & Actions) -->
+        <div class="relative w-full sm:w-[270px]" @click.outside="globalSearchOpen = false">
+          <div class="flex items-center gap-2.5 bg-card rounded-full px-4 py-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] bdr focus-within:border-ink/40 transition">
+            <svg class="w-4 h-4 text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+            </svg>
+            <input type="text" x-model="globalSearch" @focus="globalSearchOpen = true"
+                   placeholder="Search apps to block or rule..."
+                   class="w-full bg-transparent text-sm text-ink placeholder:text-muted outline-none">
+            <button x-show="globalSearch" @click="globalSearch = ''" class="text-muted hover:text-ink text-xs font-bold">✕</button>
+          </div>
+
+          <!-- Instant App Search Popover -->
+          <div x-show="globalSearchOpen && globalSearch.trim().length > 0"
+               x-transition.opacity.duration.120ms
+               class="app-dropdown nice-scroll absolute right-0 mt-2 w-full sm:w-[370px] max-h-[340px] overflow-y-auto bg-card rounded-2xl p-2 z-50">
+            <div class="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              <span>Apps (<span x-text="filterApps(globalSearch).length"></span>)</span>
+              <button @click="loadApps()" class="text-ink hover:underline normal-case">Refresh</button>
+            </div>
+            <template x-if="filterApps(globalSearch).length === 0">
+              <div class="px-3 py-4 text-center text-xs text-muted">
+                No matching app found.
+                <div class="mt-2 flex justify-center gap-2">
+                  <button @click="quickAddFocusApp(globalSearch.trim()); globalSearch=''; globalSearchOpen=false"
+                          class="px-3 py-1.5 rounded-full bg-ink text-ink-inv text-xs font-semibold">Block "<span x-text="globalSearch.trim()"></span>"</button>
+                  <button @click="quickStartRule(globalSearch.trim()); globalSearch=''; globalSearchOpen=false"
+                          class="px-3 py-1.5 rounded-full bg-mint text-ink text-xs font-semibold">Use as Trigger</button>
+                </div>
+              </div>
+            </template>
+            <template x-for="app in filterApps(globalSearch)" :key="'gs-' + app.value + app.category">
+              <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-shell transition">
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold text-ink truncate" x-text="app.value"></div>
+                  <div class="text-[11px] text-muted truncate" x-text="app.category + (app.label !== app.value ? ' · ' + app.label : '')"></div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button @click="quickAddFocusApp(app.value); globalSearch=''; globalSearchOpen=false"
+                          class="px-2.5 py-1 rounded-full bg-blush text-ink text-[11px] font-bold hover:opacity-85 transition">+ Block</button>
+                  <button @click="quickStartRule(app.value); globalSearch=''; globalSearchOpen=false"
+                          class="px-2.5 py-1 rounded-full bg-mint text-ink text-[11px] font-bold hover:opacity-85 transition">+ Rule</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- MEAL BREAK PILL -->
+        <button @click="toggleMealBreak()" :disabled="mealBreakRem === 0 && mealBreaksLeft === 0"
+                :class="mealBreakRem > 0 ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'bg-card text-ink hover:opacity-90 bdr'"
+                class="rounded-full px-4 py-2.5 text-xs font-bold shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition disabled:opacity-40 disabled:cursor-not-allowed tabular">
+          <span x-show="mealBreakRem > 0" x-text="'Break ' + fmtDur(mealBreakRem) + ' · End'"></span>
+          <span x-show="mealBreakRem === 0 && mealBreaksLeft > 0" x-text="'Meal Break 20m (' + mealBreaksLeft + '/3)'"></span>
+          <span x-show="mealBreakRem === 0 && mealBreaksLeft === 0">Breaks Used (0/3)</span>
+        </button>
+
+        <!-- HEADER DARK/LIGHT MODE PILL -->
+        <button @click="toggleDarkMode()" :title="darkMode ? 'Light Mode' : 'Dark Mode'"
+                class="rounded-full px-3 py-2.5 bg-card text-ink bdr shadow-[0_2px_10px_rgba(0,0,0,0.03)] hover:opacity-90 transition inline-flex items-center gap-1.5 text-xs font-bold">
+          <svg x-show="!darkMode" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <svg x-show="darkMode" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2m-15.66 5.66-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span x-text="darkMode ? 'Light' : 'Dark'"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ========================================================== -->
+    <!-- TAB 1: HOME / OVERVIEW (BENTO LAYOUT MATCHING REFERENCE)   -->
+    <!-- ========================================================== -->
+    <section x-show="tab === 'home'" class="grid grid-cols-1 lg:grid-cols-12 gap-7">
+
+      <!-- LEFT COLUMN (7 cols) -->
+      <div class="lg:col-span-7 space-y-7">
+
+        <!-- Active Focus Today (2 Pastel Hero Cards) -->
+        <div>
+          <div class="flex items-baseline gap-2 mb-3.5">
+            <h2 class="text-[20px] font-bold tracking-tight text-ink">Active focus today</h2>
+            <span class="text-lg font-bold text-neutral-400" x-text="'(' + activeLockCount + ')'"></span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- Card 1: Mint — A/L Study Lock -->
+            <div @click="tab = 'settings'" class="cursor-pointer bg-mint bdr rounded-[26px] p-5 flex flex-col justify-between min-h-[162px] hover:-translate-y-0.5 transition">
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-circle-btn text-[11px] font-bold text-ink">
+                  <span :class="alFocusRem > 0 ? 'bg-emerald-500' : 'bg-neutral-400'" class="w-1.5 h-1.5 rounded-full"></span>
+                  <span x-text="alFocusRem > 0 ? 'Active Lock' : (state.al_study.enabled ? 'Ready' : 'Paused')"></span>
+                </span>
+                <span class="px-2.5 py-1 rounded-full bg-circle-btn text-[11px] font-bold text-ink tabular"
+                      x-text="alFocusRem > 0 ? fmtDur(alFocusRem) : (Math.floor(state.al_study.duration_minutes/60) + 'h ' + (state.al_study.duration_minutes%60) + 'm')"></span>
+              </div>
+              <div class="mt-5 flex items-end justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-xs font-medium text-ink/65 truncate"
+                     x-text="alFocusRem > 0 ? (state.locks.al_focus_source || 'A/L Study Video') : (state.focus_blocked_apps.length + ' apps · ' + state.focus_blocked_sites.length + ' sites guarded')"></p>
+                  <h3 class="text-xl font-bold text-ink mt-0.5">A/L Study Mode</h3>
+                </div>
+                <span class="w-10 h-10 rounded-full bg-circle-btn flex items-center justify-center shrink-0 text-ink shadow-sm">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 17 17 7M7 7h10v10"/></svg>
+                </span>
+              </div>
+            </div>
+
+            <!-- Card 2: Blush Pink — App Lock Rules -->
+            <div @click="tab = 'rules'" class="cursor-pointer bg-blush bdr rounded-[26px] p-5 flex flex-col justify-between min-h-[162px] hover:-translate-y-0.5 transition">
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-circle-btn text-[11px] font-bold text-ink">
+                  <span :class="appFocusRem > 0 ? 'bg-rose-500' : 'bg-neutral-400'" class="w-1.5 h-1.5 rounded-full"></span>
+                  <span x-text="appFocusRem > 0 ? 'Blocking Now' : 'Idle'"></span>
+                </span>
+                <span class="px-2.5 py-1 rounded-full bg-circle-btn text-[11px] font-bold text-ink tabular"
+                      x-text="appFocusRem > 0 ? fmtDur(appFocusRem) : (state.app_triggers.length + ' rules')"></span>
+              </div>
+              <div class="mt-5 flex items-end justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-xs font-medium text-ink/65 truncate"
+                     x-text="appFocusRem > 0 ? ('Triggered by ' + (state.locks.app_focus_source || 'App Rule')) : (state.app_triggers.length ? state.app_triggers.map(r => r.process_name).slice(0,2).join(', ') : 'Add an app trigger rule')"></p>
+                  <h3 class="text-xl font-bold text-ink mt-0.5">App Focus Lock</h3>
+                </div>
+                <span class="w-10 h-10 rounded-full bg-circle-btn flex items-center justify-center shrink-0 text-ink shadow-sm">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 17 17 7M7 7h10v10"/></svg>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Study Progress (3 Pastel KPI Tiles + 2 Horizontal Progress Cards) -->
+        <div>
+          <h2 class="text-[20px] font-bold tracking-tight text-ink mb-3.5">Study progress</h2>
+
+          <div class="grid grid-cols-3 gap-3.5 mb-4">
+            <!-- Days to A/L -->
+            <div @click="tab = 'analytics'" class="cursor-pointer bg-mint bdr rounded-[24px] p-4 flex flex-col justify-between min-h-[116px] hover:-translate-y-0.5 transition">
+              <span class="text-xs font-semibold text-ink/70">Days to A/L</span>
+              <div class="flex items-end justify-between mt-3">
+                <span class="text-3xl font-extrabold text-ink tabular" x-text="examDaysLeft"></span>
+                <span class="w-8 h-8 rounded-full bg-circle-btn flex items-center justify-center text-ink">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 17 17 7M7 7h10v10"/></svg>
+                </span>
+              </div>
+            </div>
+
+            <!-- Today Study -->
+            <div @click="tab = 'analytics'" class="cursor-pointer bg-butter bdr rounded-[24px] p-4 flex flex-col justify-between min-h-[116px] hover:-translate-y-0.5 transition">
+              <span class="text-xs font-semibold text-ink/70">Today</span>
+              <div class="flex items-end justify-between mt-3">
+                <span class="text-2xl sm:text-[26px] font-extrabold text-ink tabular leading-none" x-text="fmtHm(todaySecs)"></span>
+                <span class="w-8 h-8 rounded-full bg-circle-btn flex items-center justify-center text-ink">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 17 17 7M7 7h10v10"/></svg>
+                </span>
+              </div>
+            </div>
+
+            <!-- Blocked Attempts -->
+            <div @click="tab = 'rules'" class="cursor-pointer bg-lavender bdr rounded-[24px] p-4 flex flex-col justify-between min-h-[116px] hover:-translate-y-0.5 transition">
+              <span class="text-xs font-semibold text-ink/70">Blocked</span>
+              <div class="flex items-end justify-between mt-3">
+                <span class="text-3xl font-extrabold text-ink tabular" x-text="todayBlockedCount"></span>
+                <span class="w-8 h-8 rounded-full bg-circle-btn flex items-center justify-center text-ink">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 17 17 7M7 7h10v10"/></svg>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Wide Butter Card: Weekly Goal Progress -->
+          <div @click="tab = 'analytics'" class="cursor-pointer bg-butter bdr rounded-[26px] p-5 mb-3.5 hover:-translate-y-0.5 transition">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="w-8 h-8 rounded-full bg-circle-btn flex items-center justify-center text-ink">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>
+                  </span>
+                  <span class="text-xs font-bold text-ink/75">7-Day Study Streak · <span x-text="streakDays + 'd streak'"></span></span>
+                </div>
+                <p class="text-xs text-ink/65 mt-3" x-text="fmtHm(weekStats.total) + ' tracked this week · Combined Maths, Physics & ICT'"></p>
+                <h3 class="text-lg font-bold text-ink mt-0.5">Weekly Focus Target</h3>
+              </div>
+              <span class="w-10 h-10 rounded-full bg-circle-btn flex items-center justify-center shrink-0 text-ink">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </span>
+            </div>
+            <div class="mt-4 h-1.5 w-full rounded-full bg-ink/15 overflow-hidden">
+              <div class="h-full bg-ink rounded-full transition-all duration-500"
+                   :style="'width:' + Math.min(100, Math.round((weekStats.total / (28 * 3600)) * 100)) + '%'"></div>
+            </div>
+          </div>
+
+          <!-- Wide Blush Card: Guarded Apps Quick Strip -->
+          <div @click="tab = 'rules'" class="cursor-pointer bg-blush bdr rounded-[26px] p-5 hover:-translate-y-0.5 transition">
+            <div class="flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="w-8 h-8 rounded-full bg-circle-btn flex items-center justify-center text-ink">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  </span>
+                  <span class="text-xs font-bold text-ink/75">Active Protection</span>
+                </div>
+                <h3 class="text-lg font-bold text-ink mt-2 truncate"
+                    x-text="activeBlockedSummary"></h3>
+              </div>
+              <span class="w-10 h-10 rounded-full bg-circle-btn flex items-center justify-center shrink-0 text-ink">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN (5 cols): Study Calendar & Active Rules Feed -->
+      <div class="lg:col-span-5 space-y-5">
+        <h2 class="text-[20px] font-bold tracking-tight text-ink">Study schedule</h2>
+
+        <!-- Calendar Card -->
+        <div class="bg-card rounded-[28px] p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-base font-bold text-ink" x-text="calMonthLabel"></h3>
+            <div class="flex items-center gap-1">
+              <button @click="shiftCalMonth(-1)" class="w-8 h-8 rounded-full hover:bg-shell flex items-center justify-center text-ink transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <button @click="shiftCalMonth(1)" class="w-8 h-8 rounded-full hover:bg-shell flex items-center justify-center text-ink transition">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-7 gap-1 text-center text-[11px] font-bold text-muted mb-2">
+            <span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span>
+          </div>
+
+          <div class="grid grid-cols-7 gap-y-1.5 text-center">
+            <template x-for="cell in calDays" :key="cell.key">
+              <button @click="selectedCalDay = cell.key"
+                      :class="{
+                        'bg-ink text-ink-inv font-bold': cell.isToday,
+                        'bg-mint text-ink font-semibold': !cell.isToday && cell.hasStudy && cell.inMonth,
+                        'text-muted/40 border border-dashed border-muted/30': !cell.inMonth,
+                        'text-ink hover:bg-shell': cell.inMonth && !cell.isToday && !cell.hasStudy,
+                        'ring-2 ring-ink/35 ring-offset-1 ring-offset-card': selectedCalDay === cell.key && !cell.isToday
+                      }"
+                      class="mx-auto w-9 h-9 rounded-full text-xs flex items-center justify-center transition tabular"
+                      x-text="cell.day"></button>
+            </template>
+          </div>
+
+          <!-- Selected Day Micro Summary -->
+          <div class="mt-4 pt-3 border-t border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between text-xs">
+            <span class="font-semibold text-muted" x-text="selectedCalDay"></span>
+            <span class="font-bold text-ink tabular" x-text="selectedDaySummary"></span>
+          </div>
+        </div>
+
+        <!-- Soft Mint Feed Items (Active Rules & Today's Study Videos) -->
+        <div class="space-y-3">
+          <template x-for="rule in state.app_triggers.slice(0, 3)" :key="'feed-' + rule.process_name">
+            <div @click="tab = 'rules'" class="cursor-pointer bg-mint bdr rounded-[22px] p-4 flex items-center gap-3.5 hover:-translate-y-0.5 transition">
+              <div class="w-11 h-11 rounded-full bg-circle-btn flex items-center justify-center shrink-0 text-ink shadow-sm">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6"/>
+                </svg>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-bold text-ink truncate" x-text="rule.process_name"></span>
+                  <span x-show="(rule.active_until || 0) > now"
+                        class="px-2 py-0.5 rounded-full bg-ink text-ink-inv text-[10px] font-bold tabular"
+                        x-text="fmtDur((rule.active_until || 0) - now)"></span>
+                </div>
+                <p class="text-xs text-ink/65 truncate mt-0.5"
+                   x-text="'Blocks: ' + ((rule.blocked_apps || []).join(', ') || (rule.include_global_lists ? 'All A/L blocked apps' : 'Sites only'))"></p>
+              </div>
+            </div>
+          </template>
+
+          <template x-if="state.app_triggers.length === 0">
+            <div @click="tab = 'rules'" class="cursor-pointer bg-mint bdr rounded-[22px] p-4 flex items-center gap-3.5 hover:-translate-y-0.5 transition">
+              <div class="w-11 h-11 rounded-full bg-circle-btn flex items-center justify-center shrink-0 text-ink">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+              </div>
+              <div>
+                <div class="text-sm font-bold text-ink">Add your first app rule</div>
+                <p class="text-xs text-ink/65">Search any app to automatically lock distractions.</p>
+              </div>
+            </div>
+          </template>
+
+          <template x-for="vid in todayVideos.slice(-2).reverse()" :key="'vid-' + vid">
+            <div class="bg-card rounded-[22px] p-4 flex items-center gap-3.5 bdr">
+              <div class="w-10 h-10 rounded-full bg-butter flex items-center justify-center shrink-0 text-ink">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              </div>
+              <div class="min-w-0">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-muted">Watched Today</div>
+                <div class="text-xs font-semibold text-ink truncate" x-text="vid"></div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================== -->
+    <!-- TAB 2: RULES & BLOCKING (WITH SEARCHABLE APP COMBOBOXES)   -->
+    <!-- ========================================================== -->
+    <section x-show="tab === 'rules'" class="space-y-6">
+
+      <!-- Card 1: App-Specific Lock Rule Builder -->
+      <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
+          <h2 class="text-lg font-bold text-ink">App-Specific Lock Rule</h2>
+          <button @click="loadApps(true)" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-shell hover:bg-mint text-xs font-semibold text-ink transition bdr">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
+            <span>Refresh Apps (<span x-text="apps.length"></span>)</span>
+          </button>
+        </div>
+        <p class="text-xs text-muted mb-5">When a chosen app runs, block selected apps &amp; websites while it runs and for a set cooldown after closing.</p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+          <!-- SEARCHABLE TRIGGER APP COMBOBOX -->
+          <div class="relative" @click.outside="triggerDropOpen = false">
+            <label class="block text-xs font-bold text-muted mb-1.5">1. Trigger App (When this runs)</label>
+            <div class="flex items-center gap-2 bg-shell rounded-2xl px-3.5 py-2.5 bdr focus-within:border-ink/40 focus-within:bg-card transition">
+              <svg class="w-4 h-4 text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input type="text" x-model="ruleForm.trigger" @focus="triggerDropOpen = true"
+                     @keydown.escape="triggerDropOpen = false"
+                     placeholder="Search app (e.g. CombinedMaths, Foxit, VLC)..."
+                     class="w-full bg-transparent text-sm text-ink placeholder:text-muted outline-none">
+              <button x-show="ruleForm.trigger" @click="ruleForm.trigger = ''" class="text-muted hover:text-ink text-xs font-bold">✕</button>
+            </div>
+            <div x-show="triggerDropOpen" x-transition.opacity.duration.100ms
+                 class="app-dropdown nice-scroll absolute left-0 right-0 mt-1.5 max-h-[260px] overflow-y-auto bg-card rounded-2xl p-1.5 z-40">
+              <template x-for="app in filterApps(ruleForm.trigger)" :key="'tr-' + app.value + app.category">
+                <button type="button" @mousedown.prevent="ruleForm.trigger = app.value; triggerDropOpen = false"
+                        class="w-full text-left px-3 py-2 rounded-xl hover:bg-mint/70 flex items-center justify-between gap-2 transition">
+                  <div class="min-w-0">
+                    <div class="text-sm font-semibold text-ink truncate" x-text="app.value"></div>
+                    <div x-show="app.label !== app.value" class="text-[11px] text-muted truncate" x-text="app.label"></div>
+                  </div>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                        :class="app.category === 'Open Now' ? 'bg-mint text-ink' : app.category.startsWith('Installed') ? 'bg-butter text-ink' : 'bg-shell text-muted'"
+                        x-text="shortCategory(app.category)"></span>
+                </button>
+              </template>
+              <div x-show="filterApps(ruleForm.trigger).length === 0" class="px-3 py-3 text-xs text-muted text-center">
+                No match in list — press Save to use "<span class="font-semibold text-ink" x-text="ruleForm.trigger"></span>" directly.
+              </div>
+            </div>
+          </div>
+
+          <!-- SEARCHABLE BLOCKED APPS MULTI-PICKER -->
+          <div class="relative" @click.outside="ruleBlockDropOpen = false">
+            <label class="block text-xs font-bold text-muted mb-1.5">2. Apps to Block (Click to add multiple)</label>
+            <div class="flex items-center gap-2 bg-shell rounded-2xl px-3.5 py-2.5 bdr focus-within:border-ink/40 focus-within:bg-card transition">
+              <svg class="w-4 h-4 text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input type="text" x-model="ruleForm.blockAppQuery" @focus="ruleBlockDropOpen = true"
+                     @keydown.enter.prevent="addDraftRuleApp(ruleForm.blockAppQuery)"
+                     @keydown.escape="ruleBlockDropOpen = false"
+                     placeholder="Search apps to block (e.g. WhatsApp, FxSound)..."
+                     class="w-full bg-transparent text-sm text-ink placeholder:text-muted outline-none">
+              <button type="button" x-show="ruleForm.blockAppQuery.trim()" @click="addDraftRuleApp(ruleForm.blockAppQuery)"
+                      class="px-2.5 py-1 rounded-full bg-ink text-ink-inv text-[11px] font-bold shrink-0">Add</button>
+            </div>
+            <div x-show="ruleBlockDropOpen" x-transition.opacity.duration.100ms
+                 class="app-dropdown nice-scroll absolute left-0 right-0 mt-1.5 max-h-[260px] overflow-y-auto bg-card rounded-2xl p-1.5 z-40">
+              <button type="button" @mousedown.prevent="addDraftRuleApp('All Other Apps'); ruleBlockDropOpen = false"
+                      class="w-full text-left px-3 py-2 rounded-xl hover:bg-blush/70 flex items-center justify-between gap-2 transition mb-1 border-b border-black/[0.06] dark:border-white/[0.08]">
+                <div>
+                  <div class="text-sm font-bold text-ink">All Other Apps</div>
+                  <div class="text-[11px] text-muted">Blur every other non-browser desktop app</div>
+                </div>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blush text-ink">Wildcard</span>
+              </button>
+              <template x-for="app in filterApps(ruleForm.blockAppQuery)" :key="'rb-' + app.value + app.category">
+                <button type="button" @mousedown.prevent="addDraftRuleApp(app.value)"
+                        class="w-full text-left px-3 py-2 rounded-xl hover:bg-blush/60 flex items-center justify-between gap-2 transition">
+                  <div class="min-w-0">
+                    <div class="text-sm font-semibold text-ink truncate" x-text="app.value"></div>
+                    <div x-show="app.label !== app.value" class="text-[11px] text-muted truncate" x-text="app.label"></div>
+                  </div>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                        :class="app.category === 'Open Now' ? 'bg-mint text-ink' : app.category.startsWith('Installed') ? 'bg-butter text-ink' : 'bg-shell text-muted'"
+                        x-text="shortCategory(app.category)"></span>
+                </button>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- Selected Blocked App Chips -->
+        <div x-show="ruleForm.blockedApps.length > 0" class="flex flex-wrap gap-2 mb-4">
+          <template x-for="(app, idx) in ruleForm.blockedApps" :key="'chip-' + app">
+            <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blush text-ink text-xs font-bold">
+              <span x-text="app"></span>
+              <button @click="ruleForm.blockedApps.splice(idx, 1)" class="text-ink/60 hover:text-ink">✕</button>
+            </span>
+          </template>
+        </div>
+
+        <!-- Sites + Cooldown + Save -->
+        <div class="flex flex-wrap items-center gap-3">
+          <input type="text" x-model="ruleForm.sites" placeholder="Optional blocked sites: instagram.com, tiktok.com"
+                 class="flex-1 min-w-[210px] bg-shell rounded-2xl px-3.5 py-2.5 text-sm text-ink placeholder:text-muted bdr focus:border-ink/40 focus:bg-card outline-none transition">
+          <div class="flex items-center gap-1.5 bg-shell rounded-2xl px-3 py-1.5 bdr">
+            <span class="text-xs font-semibold text-muted mr-1">After close</span>
+            <input type="number" min="0" max="24" x-model.number="ruleForm.hrs" class="w-12 bg-card rounded-lg py-1 text-center text-sm font-bold text-ink bdr outline-none">
+            <span class="text-xs text-muted">h</span>
+            <input type="number" min="0" max="59" x-model.number="ruleForm.mins" class="w-12 bg-card rounded-lg py-1 text-center text-sm font-bold text-ink bdr outline-none">
+            <span class="text-xs text-muted">m</span>
+          </div>
+          <button @click="saveRule()" class="px-5 py-2.5 rounded-full bg-ink hover:opacity-90 text-ink-inv text-sm font-bold transition shadow-sm">
+            Save Rule
+          </button>
+        </div>
+
+        <!-- Saved App Rules List -->
+        <div class="mt-5 space-y-2.5">
+          <template x-if="state.app_triggers.length === 0">
+            <div class="rounded-2xl bg-shell px-4 py-3.5 text-xs text-muted">
+              No app rules yet. Example: When <strong>FoxitPDFEditor.exe</strong> opens → block <strong>WhatsApp</strong> for 45m after close.
+            </div>
+          </template>
+          <template x-for="rule in state.app_triggers" :key="'rule-' + rule.process_name">
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-shell px-4 py-3 bdr">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-sm font-bold text-ink" x-text="rule.process_name"></span>
+                  <span class="px-2 py-0.5 rounded-full bg-card text-[11px] font-bold text-muted bdr"
+                        x-text="Math.floor(rule.duration_minutes/60) + 'h ' + (rule.duration_minutes%60) + 'm'"></span>
+                  <span :class="(rule.active_until || 0) > now ? 'bg-blush text-ink' : 'bg-mint text-ink'"
+                        class="px-2.5 py-0.5 rounded-full text-[11px] font-bold tabular"
+                        x-text="(rule.active_until || 0) > now ? ('ACTIVE ' + fmtDur((rule.active_until || 0) - now)) : 'IDLE'"></span>
+                </div>
+                <div class="text-xs text-muted mt-1">
+                  Apps: <span class="font-medium text-ink" x-text="(rule.blocked_apps || []).length ? rule.blocked_apps.join(', ') : (rule.include_global_lists ? 'All A/L blocked apps' : 'None')"></span>
+                  · Sites: <span class="font-medium text-ink" x-text="(rule.blocked_sites || []).length ? rule.blocked_sites.join(', ') : (rule.include_global_lists ? 'All A/L blocked sites' : 'None')"></span>
+                </div>
+              </div>
+              <button @click="removeRule(rule.process_name)" :disabled="(rule.active_until || 0) > now"
+                      class="px-3.5 py-1.5 rounded-full border border-rose-400/60 text-rose-500 hover:bg-rose-500/10 text-xs font-bold transition disabled:opacity-35 disabled:cursor-not-allowed">
+                Remove
+              </button>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- 2-Column Grid: A/L Session Blocked Apps & Sites -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+        <!-- A/L Session Blocked Apps (Searchable App Picker!) -->
+        <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+          <h2 class="text-base font-bold text-ink">A/L Session Blocked Apps</h2>
+          <p class="text-xs text-muted mt-0.5 mb-4">Blurred in-place during A/L Study Mode. 1-hour cooldown to remove.</p>
+
+          <div class="relative mb-4" @click.outside="focusAppDropOpen = false">
+            <div class="flex items-center gap-2">
+              <div class="flex-1 flex items-center gap-2 bg-shell rounded-2xl px-3.5 py-2.5 bdr focus-within:border-ink/40 focus-within:bg-card transition">
+                <svg class="w-4 h-4 text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input type="text" x-model="focusAppQuery" @focus="focusAppDropOpen = true"
+                       @keydown.enter.prevent="addFocusApp(focusAppQuery)"
+                       @keydown.escape="focusAppDropOpen = false"
+                       placeholder="Search app to block..."
+                       class="w-full bg-transparent text-sm text-ink placeholder:text-muted outline-none">
+                <button x-show="focusAppQuery" @click="focusAppQuery = ''" class="text-muted hover:text-ink text-xs font-bold">✕</button>
+              </div>
+              <button @click="addFocusApp(focusAppQuery)" class="px-4 py-2.5 rounded-full bg-ink hover:opacity-90 text-ink-inv text-xs font-bold transition shrink-0">Add</button>
+            </div>
+
+            <div x-show="focusAppDropOpen" x-transition.opacity.duration.100ms
+                 class="app-dropdown nice-scroll absolute left-0 right-0 mt-1.5 max-h-[240px] overflow-y-auto bg-card rounded-2xl p-1.5 z-40">
+              <template x-for="app in filterApps(focusAppQuery)" :key="'fa-' + app.value + app.category">
+                <button type="button" @mousedown.prevent="addFocusApp(app.value); focusAppDropOpen = false"
+                        class="w-full text-left px-3 py-2 rounded-xl hover:bg-lavender/70 flex items-center justify-between gap-2 transition">
+                  <div class="min-w-0">
+                    <div class="text-sm font-semibold text-ink truncate" x-text="app.value"></div>
+                    <div x-show="app.label !== app.value" class="text-[11px] text-muted truncate" x-text="app.label"></div>
+                  </div>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                        :class="app.category === 'Open Now' ? 'bg-mint text-ink' : app.category.startsWith('Installed') ? 'bg-butter text-ink' : 'bg-shell text-muted'"
+                        x-text="shortCategory(app.category)"></span>
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <template x-if="state.focus_blocked_apps.length === 0">
+              <div class="rounded-2xl bg-shell px-4 py-3 text-xs text-muted">No blocked apps added yet.</div>
+            </template>
+            <template x-for="app in state.focus_blocked_apps" :key="'fapp-' + app">
+              <div class="flex items-center justify-between gap-2 rounded-2xl bg-shell px-3.5 py-2.5 bdr">
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold text-ink truncate" x-text="app"></div>
+                  <div x-show="pendingAppUntil(app) > now" class="text-[11px] text-amber-500 font-semibold tabular"
+                       x-text="'Unlocks in ' + fmtDur(pendingAppUntil(app) - now)"></div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <template x-if="!pendingAppUntil(app)">
+                    <button @click="reqRemoveApp(app)" class="px-3 py-1 rounded-full border border-amber-400/60 text-amber-500 hover:bg-butter text-[11px] font-bold transition">Remove (1h)</button>
+                  </template>
+                  <template x-if="pendingAppUntil(app) > now">
+                    <button @click="cancelRemoveApp(app)" class="px-3 py-1 rounded-full bg-card bdr text-ink text-[11px] font-bold hover:opacity-85">Cancel</button>
+                  </template>
+                  <template x-if="pendingAppUntil(app) && pendingAppUntil(app) <= now">
+                    <div class="flex gap-1.5">
+                      <button @click="confirmRemoveApp(app)" class="px-3 py-1 rounded-full bg-rose-600 text-white text-[11px] font-bold">Confirm</button>
+                      <button @click="cancelRemoveApp(app)" class="px-3 py-1 rounded-full bg-card bdr text-ink text-[11px] font-bold">Cancel</button>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- A/L Session Blocked Sites -->
+        <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+          <h2 class="text-base font-bold text-ink">A/L Session Blocked Sites</h2>
+          <p class="text-xs text-muted mt-0.5 mb-4">Blocked during A/L YouTube Study Mode. 3-hour cooldown to remove.</p>
+
+          <div class="flex items-center gap-2 mb-4">
+            <input type="text" x-model="focusSiteInput" @keydown.enter.prevent="addFocusSite()"
+                   placeholder="e.g. facebook.com, reddit.com"
+                   class="flex-1 bg-shell rounded-2xl px-3.5 py-2.5 text-sm text-ink placeholder:text-muted bdr focus:border-ink/40 focus:bg-card outline-none transition">
+            <button @click="addFocusSite()" class="px-4 py-2.5 rounded-full bg-ink hover:opacity-90 text-ink-inv text-xs font-bold transition shrink-0">Add</button>
+          </div>
+
+          <div class="space-y-2 max-h-[300px] overflow-y-auto nice-scroll pr-1">
+            <template x-if="state.focus_blocked_sites.length === 0">
+              <div class="rounded-2xl bg-shell px-4 py-3 text-xs text-muted">No sites added.</div>
+            </template>
+            <template x-for="site in state.focus_blocked_sites" :key="'fsite-' + site">
+              <div class="flex items-center justify-between gap-2 rounded-2xl bg-shell px-3.5 py-2.5 bdr">
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold text-ink truncate" x-text="site"></div>
+                  <div x-show="pendingSiteUntil(site) > now" class="text-[11px] text-amber-500 font-semibold tabular"
+                       x-text="'Unlocks in ' + fmtDur(pendingSiteUntil(site) - now)"></div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <template x-if="!pendingSiteUntil(site)">
+                    <button @click="reqRemoveSite(site)" class="px-3 py-1 rounded-full border border-amber-400/60 text-amber-500 hover:bg-butter text-[11px] font-bold transition">Remove (3h)</button>
+                  </template>
+                  <template x-if="pendingSiteUntil(site) > now">
+                    <button @click="cancelRemoveSite(site)" class="px-3 py-1 rounded-full bg-card bdr text-ink text-[11px] font-bold hover:opacity-85">Cancel</button>
+                  </template>
+                  <template x-if="pendingSiteUntil(site) && pendingSiteUntil(site) <= now">
+                    <div class="flex gap-1.5">
+                      <button @click="confirmRemoveSite(site)" class="px-3 py-1 rounded-full bg-rose-600 text-white text-[11px] font-bold">Confirm</button>
+                      <button @click="cancelRemoveSite(site)" class="px-3 py-1 rounded-full bg-card bdr text-ink text-[11px] font-bold">Cancel</button>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3-Day Strict Site Blocker -->
+      <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <h2 class="text-base font-bold text-ink">Strict Multi-Day Site Blocker</h2>
+        <p class="text-xs text-muted mt-0.5 mb-4">Always blurred &amp; blocked. Cannot be removed until the countdown finishes.</p>
+        <div class="flex flex-wrap items-center gap-2.5 mb-4">
+          <input type="text" x-model="strictInput" @keydown.enter.prevent="addStrictSite()"
+                 placeholder="e.g. instagram.com, tiktok.com"
+                 class="flex-1 min-w-[200px] bg-shell rounded-2xl px-3.5 py-2.5 text-sm text-ink placeholder:text-muted bdr focus:border-ink/40 focus:bg-card outline-none transition">
+          <select x-model.number="strictHours" class="bg-shell rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-ink bdr outline-none">
+            <option value="24">1 Day</option>
+            <option value="72">3 Days</option>
+            <option value="168">7 Days</option>
+          </select>
+          <button @click="addStrictSite()" class="px-5 py-2.5 rounded-full bg-ink hover:opacity-90 text-ink-inv text-xs font-bold transition">Lock Site</button>
+        </div>
+
+        <div class="space-y-2">
+          <template x-if="state.strict_blocked_sites.length === 0">
+            <div class="rounded-2xl bg-shell px-4 py-3 text-xs text-muted">No strict locked sites yet.</div>
+          </template>
+          <template x-for="item in state.strict_blocked_sites" :key="'st-' + item.domain">
+            <div class="flex items-center justify-between gap-3 rounded-2xl bg-shell px-4 py-2.5 bdr">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-bold text-ink" x-text="item.domain"></span>
+                  <span :class="item.locked_until > now ? 'bg-blush text-ink' : 'bg-mint text-ink'"
+                        class="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                        x-text="item.locked_until > now ? 'LOCKED' : 'OPEN'"></span>
+                </div>
+                <div class="text-xs text-muted tabular"
+                     x-text="item.locked_until > now ? ('Unlocks in ' + fmtDur(item.locked_until - now)) : 'Expired — can remove'"></div>
+              </div>
+              <button @click="removeStrictSite(item.domain)" :disabled="item.locked_until > now"
+                      class="px-3.5 py-1.5 rounded-full border border-rose-400/60 text-rose-500 hover:bg-rose-500/10 text-xs font-bold transition disabled:opacity-35 disabled:cursor-not-allowed">Remove</button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================== -->
+    <!-- TAB 3: ANALYTICS & AI COACH                                -->
+    <!-- ========================================================== -->
+    <section x-show="tab === 'analytics'" class="space-y-6">
+      <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+          <div>
+            <h2 class="text-lg font-bold text-ink">2nd Shy Progress</h2>
+            <p class="text-xs font-semibold text-muted mt-0.5" x-text="'Daily streak: ' + streakDays + ' day' + (streakDays === 1 ? '' : 's')"></p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold text-muted">Exam date</span>
+            <input type="date" x-model="examDateDraft" class="bg-shell rounded-xl px-3 py-1.5 text-xs font-bold text-ink bdr outline-none">
+            <button @click="saveExamDate()" class="px-3.5 py-1.5 rounded-full bg-ink text-ink-inv text-xs font-bold hover:opacity-90 transition">Save</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+          <div class="bg-mint bdr rounded-[22px] p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-ink/65">Days Left</div>
+            <div class="text-2xl font-extrabold text-ink mt-1 tabular" x-text="examDaysLeft + 'd'"></div>
+          </div>
+          <div class="bg-butter bdr rounded-[22px] p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-ink/65">Today</div>
+            <div class="text-2xl font-extrabold text-ink mt-1 tabular" x-text="fmtHm(todaySecs)"></div>
+          </div>
+          <div class="bg-blush bdr rounded-[22px] p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-ink/65">7-Day Total</div>
+            <div class="text-2xl font-extrabold text-ink mt-1 tabular" x-text="fmtHm(weekStats.total)"></div>
+          </div>
+          <div class="bg-lavender bdr rounded-[22px] p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-ink/65">Blocked Today</div>
+            <div class="text-2xl font-extrabold text-ink mt-1 tabular" x-text="todayBlockedCount"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- 14-Day Bar Chart -->
+        <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-base font-bold text-ink">Last 14 Days (Hours)</h3>
+            <span class="text-[11px] font-semibold text-muted">Hover bar for hours</span>
+          </div>
+          <div class="h-[156px] flex items-end gap-1.5 pt-4">
+            <template x-for="bar in bars14" :key="bar.key">
+              <div class="flex-1 h-full flex flex-col items-center justify-end gap-1.5 group" :title="bar.key + ': ' + bar.hrs.toFixed(1) + 'h'">
+                <div class="w-full max-w-[20px] rounded-full transition-all duration-300"
+                     :style="'height:' + bar.pct + '%;background:' + (bar.isToday ? 'var(--ink)' : 'var(--bar-muted)')"></div>
+                <span class="text-[10px] font-semibold text-muted tabular" x-text="bar.day"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Subject Split -->
+        <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+          <h3 class="text-base font-bold text-ink mb-4">Subject Split (7 Days)</h3>
+          <div class="space-y-3.5">
+            <template x-for="sub in subjectBars" :key="sub.name">
+              <div>
+                <div class="flex justify-between text-xs font-semibold mb-1.5">
+                  <span class="text-ink" x-text="sub.name"></span>
+                  <span class="text-muted tabular" x-text="fmtHm(sub.secs) + ' (' + sub.pct + '%)'"></span>
+                </div>
+                <div class="h-2.5 w-full rounded-full bg-shell overflow-hidden">
+                  <div class="h-full rounded-full transition-all duration-500" :style="'width:' + sub.pct + '%;background:' + sub.color"></div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- 24h Peak Study Hours -->
+      <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <h3 class="text-base font-bold text-ink mb-4">Peak Study Hours (24h)</h3>
+        <div class="h-[118px] flex items-end gap-1 pt-2">
+          <template x-for="hb in hourlyBars" :key="hb.hr">
+            <div class="flex-1 h-full flex flex-col items-center justify-end gap-1.5 group"
+                 :title="String(hb.hr).padStart(2,'0') + ':00 — ' + fmtHm(hb.secs)">
+              <div class="w-full max-w-[22px] rounded-full transition-all duration-300"
+                   :style="'height:' + hb.pct + '%;background:' + (hb.secs > 0 ? 'var(--ink)' : 'var(--bar-empty)')"></div>
+              <span class="text-[10px] font-semibold text-muted tabular h-3"
+                    x-text="hb.hr % 3 === 0 ? (String(hb.hr).padStart(2,'0') + 'h') : ''"></span>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- AI Daily Work Review (clean formatted Markdown!) -->
+      <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <h3 class="text-base font-bold text-ink">AI Daily Work Review</h3>
+          <div class="flex items-center gap-2">
+            <select x-model="aiTone" class="bg-shell rounded-full px-3.5 py-2 text-xs font-semibold text-ink bdr outline-none">
+              <option value="singlish">Singlish (2nd Shy Coach)</option>
+              <option value="english">English</option>
+            </select>
+            <button @click="runAiReview()" :disabled="aiLoading" class="px-4 py-2 rounded-full bg-ink hover:opacity-90 text-ink-inv text-xs font-bold transition disabled:opacity-50">
+              <span x-text="aiLoading ? 'Analyzing...' : 'Analyze My Work'"></span>
+            </button>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-shell p-5 text-sm leading-relaxed text-ink/90 min-h-[72px] bdr space-y-2.5" x-html="aiOutputHtml"></div>
+      </div>
+    </section>
+
+    <!-- ========================================================== -->
+    <!-- TAB 4: A/L MODE & SETTINGS                                 -->
+    <!-- ========================================================== -->
+    <section x-show="tab === 'settings'" class="space-y-6">
+      <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
+          <h2 class="text-lg font-bold text-ink">A/L Study Mode (Combined Maths, Physics &amp; ICT)</h2>
+          <button @click="toggleDarkMode()" class="px-3.5 py-1.5 rounded-full bg-shell bdr text-xs font-bold text-ink hover:opacity-90 transition">
+            <span x-text="darkMode ? 'Theme: Dark (Switch to Light)' : 'Theme: Light (Switch to Dark)'"></span>
+          </button>
+        </div>
+        <p class="text-xs text-muted mt-0.5 mb-5">Watching an A/L YouTube video locks distracting sites, apps, Shorts, and non-A/L videos for the duration below after closing.</p>
+
+        <div class="space-y-3 mb-5">
+          <label class="flex items-center gap-3 cursor-pointer text-sm font-medium text-ink">
+            <input type="checkbox" x-model="settingsForm.enabled" class="w-4 h-4 accent-indigo-500 rounded">
+            <span>Enable A/L Study Mode &amp; YouTube filter</span>
+          </label>
+          <label class="flex items-center gap-3 cursor-pointer text-sm font-medium text-ink">
+            <input type="checkbox" x-model="settingsForm.block_shorts" class="w-4 h-4 accent-indigo-500 rounded">
+            <span>Block YouTube Shorts during A/L Study Lock</span>
+          </label>
+          <label class="flex items-center gap-3 cursor-pointer text-sm font-medium text-ink">
+            <input type="checkbox" x-model="settingsForm.youtube_pause_gate" class="w-4 h-4 accent-indigo-500 rounded">
+            <span>Pause-Before-YouTube Gate (5-second topic check)</span>
+          </label>
+        </div>
+
+        <div class="inline-flex items-center gap-2 bg-shell rounded-2xl px-4 py-2 bdr">
+          <span class="text-xs font-semibold text-muted">Post-close A/L Lock duration</span>
+          <input type="number" min="0" max="24" x-model.number="settingsForm.hrs" class="w-12 bg-card rounded-lg py-1 text-center text-sm font-bold text-ink bdr outline-none">
+          <span class="text-xs text-muted">h</span>
+          <input type="number" min="0" max="59" x-model.number="settingsForm.mins" class="w-12 bg-card rounded-lg py-1 text-center text-sm font-bold text-ink bdr outline-none">
+          <span class="text-xs text-muted">m</span>
+        </div>
+      </div>
+
+      <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <h2 class="text-lg font-bold text-ink">Gemini API &amp; Filters</h2>
+        <p class="text-xs text-muted mt-0.5 mb-4">Optional AI fallback for YouTube videos and powers AI Daily Work Review.</p>
+
+        <label class="flex items-center gap-3 cursor-pointer text-sm font-medium text-ink mb-4">
+          <input type="checkbox" x-model="settingsForm.use_gemini_api" class="w-4 h-4 accent-indigo-500 rounded">
+          <span>Use Gemini when keywords don't match a YouTube video</span>
+        </label>
+
+        <div class="flex flex-wrap items-center gap-2.5 mb-4">
+          <input :type="showApiKey ? 'text' : 'password'" x-model="settingsForm.gemini_api_key"
+                 placeholder="Paste Gemini API Key (stored locally)"
+                 class="flex-1 min-w-[200px] bg-shell rounded-2xl px-3.5 py-2.5 text-sm text-ink placeholder:text-muted bdr focus:border-ink/40 focus:bg-card outline-none">
+          <button @click="showApiKey = !showApiKey" class="px-3.5 py-2.5 rounded-full bg-shell hover:opacity-85 bdr text-xs font-bold text-ink transition"
+                  x-text="showApiKey ? 'Hide' : 'Show'"></button>
+          <select x-model="settingsForm.gemini_model" class="bg-shell rounded-2xl px-3.5 py-2.5 text-xs font-bold text-ink bdr outline-none">
+            <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+          </select>
+          <button @click="testGeminiKey()" class="px-4 py-2.5 rounded-full bg-mint hover:opacity-85 text-xs font-bold text-ink transition">Test</button>
+        </div>
+
+        <details class="rounded-2xl bg-shell p-4 bdr">
+          <summary class="cursor-pointer text-xs font-bold text-muted select-none">Edit A/L Keywords &amp; Whitelisted YouTube Channels</summary>
+          <div class="mt-4 space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-muted mb-1">A/L Keywords (comma or newline separated)</label>
+              <textarea x-model="settingsForm.keywordsText" rows="4" class="w-full bg-card rounded-xl p-3 text-xs text-ink bdr outline-none"></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-muted mb-1">Whitelisted Channels (one per line)</label>
+              <textarea x-model="settingsForm.channelsText" rows="5" class="w-full bg-card rounded-xl p-3 text-xs text-ink bdr outline-none"></textarea>
+            </div>
+            <button @click="resetAlDefaults()" class="px-4 py-2 rounded-full bg-card bdr hover:opacity-85 text-xs font-bold text-ink transition">
+              Load Combined Maths, Physics &amp; ICT Defaults
+            </button>
+          </div>
+        </details>
+
+        <div class="mt-5">
+          <button @click="saveSettings()" class="px-6 py-2.5 rounded-full bg-ink hover:opacity-90 text-ink-inv text-sm font-bold transition shadow-sm">
+            Save Settings
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+          <h2 class="text-lg font-bold text-ink">Custom Motivation Quotes</h2>
+          <span class="px-2.5 py-1 rounded-full bg-shell text-[11px] font-bold text-muted bdr"
+                x-text="(state.custom_quotes || []).length + ' saved'"></span>
+        </div>
+        <p class="text-xs text-muted mt-0.5 mb-4">Shown inside the blur overlay when you click the Eye icon. Add your own lines or generate personalized quotes with Gemini.</p>
+
+        <div class="flex flex-wrap items-center gap-2 mb-3">
+          <input type="text" x-model="quotePrompt"
+                 placeholder="e.g. Direct exam focus quotes in English or Singlish..."
+                 class="flex-1 min-w-[200px] bg-shell rounded-2xl px-3.5 py-2.5 text-sm text-ink placeholder:text-muted bdr focus:border-ink/40 focus:bg-card outline-none">
+          <select x-model.number="quoteGenCount" class="bg-shell rounded-2xl px-3 py-2.5 text-xs font-bold text-ink bdr outline-none">
+            <option value="10">10 quotes</option>
+            <option value="25">25 quotes</option>
+            <option value="50">50 quotes</option>
+          </select>
+          <button @click="generateQuotesWithGemini()" :disabled="quoteGenerating"
+                  class="px-4 py-2.5 rounded-full bg-mint hover:opacity-85 text-xs font-bold text-ink transition disabled:opacity-50">
+            <span x-text="quoteGenerating ? 'Generating...' : 'Generate with Gemini'"></span>
+          </button>
+        </div>
+
+        <textarea x-model="quotesText" rows="5"
+                  placeholder="Write or paste one quote per line..."
+                  class="w-full bg-shell rounded-2xl p-3.5 text-xs text-ink placeholder:text-muted bdr focus:border-ink/40 focus:bg-card outline-none mb-3"></textarea>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button @click="saveQuotes()" class="px-5 py-2 rounded-full bg-ink hover:opacity-90 text-ink-inv text-xs font-bold transition">
+            Save Quotes
+          </button>
+          <button @click="quotesText = ''; saveQuotes()" x-show="(state.custom_quotes || []).length > 0"
+                  class="px-4 py-2 rounded-full bg-shell bdr hover:opacity-85 text-xs font-bold text-muted transition">
+            Clear All
+          </button>
+        </div>
+      </div>
+
+      <details class="bg-card rounded-[24px] px-6 py-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <summary class="cursor-pointer text-xs font-bold text-muted select-none">Advanced: Hosts Mode, Extension Setup &amp; Uninstall</summary>
+        <div class="mt-4 space-y-2.5 text-xs text-muted">
+          <label class="flex items-center gap-2.5 cursor-pointer font-semibold text-ink">
+            <input type="checkbox" :checked="state.strict_hosts_block" @change="toggleHostsMode($event.target.checked)" class="w-4 h-4 accent-indigo-500">
+            <span>Hard Windows hosts block (keep OFF for Chrome glassmorphism blur)</span>
+          </label>
+          <p><strong>Extension folder:</strong> <code class="bg-shell px-1.5 py-0.5 rounded text-ink">C:\Program Files\ALFocus\extension</code> (enable <em>Allow in Incognito</em> in <code class="bg-shell px-1.5 py-0.5 rounded text-ink">chrome://extensions</code>).</p>
+          <p><strong>Uninstall anytime:</strong> Windows Settings → Apps → LockIn → Uninstall.</p>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <!-- TOAST NOTIFICATION -->
+  <div x-show="toast.show" x-transition.opacity.duration.150ms
+       :class="toast.err ? 'bg-rose-600 text-white' : 'bg-ink text-ink-inv'"
+       class="fixed bottom-6 right-6 max-w-sm px-4 py-2.5 rounded-full text-xs font-bold shadow-xl z-50"
+       x-text="toast.msg"></div>
+</div>
+
+<script>
+function alFocusApp() {
+  return {
+    tab: 'home',
+    darkMode: localStorage.getItem('alfocus_theme') === 'dark',
+    now: Math.floor(Date.now() / 1000),
+    serverOffsetSecs: 0,
+    online: false,
+    mealBreaksLeft: 3,
+    apps: [],
+    globalSearch: '',
+    globalSearchOpen: false,
+    triggerDropOpen: false,
+    ruleBlockDropOpen: false,
+    focusAppDropOpen: false,
+    focusAppQuery: '',
+    focusSiteInput: '',
+    strictInput: '',
+    strictHours: 72,
+    examDateDraft: '2027-08-01',
+    calYear: new Date().getFullYear(),
+    calMonth: new Date().getMonth(),
+    selectedCalDay: '',
+    aiTone: 'singlish',
+    aiLoading: false,
+    aiOutput: 'Click "Analyze My Work" to evaluate today\'s and this week\'s tracked study activity using Gemini.',
+    quotesText: '',
+    quotePrompt: 'Short, direct self-discipline study focus reminders (no emojis)',
+    quoteGenCount: 25,
+    quoteGenerating: false,
+    showApiKey: false,
+    toast: { show: false, msg: '', err: false, timer: null },
+
+    toggleDarkMode() {
+      this.darkMode = !this.darkMode;
+      document.documentElement.classList.toggle('dark', this.darkMode);
+      localStorage.setItem('alfocus_theme', this.darkMode ? 'dark' : 'light');
+    },
+
+    renderMarkdown(raw) {
+      const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const inline = s => esc(s)
+        .replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-bold text-ink">$1</strong>')
+        .replace(/__([^_\n]+)__/g, '<strong class="font-bold text-ink">$1</strong>')
+        .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '<em>$1</em>')
+        .replace(/`([^`\n]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-card text-xs font-mono">$1</code>');
+
+      const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+      const out = [];
+      let listType = null;
+      const closeList = () => {
+        if (listType === 'ul') out.push('</ul>');
+        else if (listType === 'ol') out.push('</ol>');
+        listType = null;
+      };
+
+      for (const line of lines) {
+        const t = line.trim();
+        if (!t) { closeList(); continue; }
+        const hMatch = t.match(/^#{1,4}\s+(.+)$/);
+        if (hMatch) {
+          closeList();
+          out.push(`<h4 class="text-sm font-extrabold text-ink pt-1">${inline(hMatch[1])}</h4>`);
+          continue;
+        }
+        const ulMatch = t.match(/^[\*\-\•]\s+(.+)$/);
+        if (ulMatch) {
+          if (listType !== 'ul') { closeList(); out.push('<ul class="list-disc pl-5 space-y-1.5">'); listType = 'ul'; }
+          out.push(`<li>${inline(ulMatch[1])}</li>`);
+          continue;
+        }
+        const olMatch = t.match(/^\d+\.\s+(.+)$/);
+        if (olMatch) {
+          if (listType !== 'ol') { closeList(); out.push('<ol class="list-decimal pl-5 space-y-1.5">'); listType = 'ol'; }
+          out.push(`<li>${inline(olMatch[1])}</li>`);
+          continue;
+        }
+        closeList();
+        out.push(`<p>${inline(t)}</p>`);
+      }
+      closeList();
+      return out.join('');
+    },
+
+    get aiOutputHtml() {
+      return this.renderMarkdown(this.aiOutput);
+    },
+
+    ruleForm: {
+      trigger: '',
+      blockAppQuery: '',
+      blockedApps: [],
+      sites: '',
+      hrs: 0,
+      mins: 45,
+    },
+
+    settingsForm: {
+      enabled: true,
+      block_shorts: true,
+      youtube_pause_gate: true,
+      hrs: 2,
+      mins: 0,
+      use_gemini_api: false,
+      gemini_api_key: '',
+      gemini_model: 'gemini-2.5-flash-lite',
+      keywordsText: '',
+      channelsText: '',
+    },
+
+    state: {
+      strict_blocked_sites: [],
+      focus_blocked_sites: [],
+      focus_blocked_apps: [],
+      pending_site_removals: {},
+      pending_app_removals: {},
+      app_triggers: [],
+      al_study: { enabled: true, duration_minutes: 120, block_shorts: true, youtube_pause_gate: true, keywords: [], whitelisted_channels: [], use_gemini_api: false, gemini_api_key: '', gemini_model: 'gemini-2.5-flash-lite' },
+      locks: { app_focus_until: 0, app_focus_source: '', al_focus_until: 0, al_focus_source: '', last_extension_heartbeat: 0 },
+      meal_break: { date: '', used_today: 0, active_until: 0 },
+      strict_hosts_block: false,
+      exam_date: '2027-08-01',
+      daily_activity: {},
+    },
+
+    async init() {
+      this.selectedCalDay = this.todayKey();
+      await Promise.all([this.fetchState(true), this.loadApps()]);
+      setInterval(() => {
+        this.now = Math.floor(Date.now() / 1000) + this.serverOffsetSecs;
+      }, 1000);
+      setInterval(() => this.fetchState(false), 5000);
+    },
+
+    showToast(msg, err = false) {
+      clearTimeout(this.toast.timer);
+      this.toast = { show: true, msg, err, timer: setTimeout(() => { this.toast.show = false; }, 3200) };
+    },
+
+    async api(path, body = null) {
+      const res = await fetch(path, body !== null
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : {});
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    },
+
+    applyData(data, fillSettings = false) {
+      this.online = true;
+      this.serverOffsetSecs = data.now - Math.floor(Date.now() / 1000);
+      this.now = data.now;
+      this.mealBreaksLeft = data.meal_breaks_left_today ?? 3;
+      this.state = data.state;
+      if (fillSettings) {
+        const al = data.state.al_study || {};
+        this.examDateDraft = data.state.exam_date || '2027-08-01';
+        this.quotesText = (data.state.custom_quotes || []).join('\n');
+        this.settingsForm = {
+          enabled: !!al.enabled,
+          block_shorts: !!al.block_shorts,
+          youtube_pause_gate: al.youtube_pause_gate !== false,
+          hrs: Math.floor((al.duration_minutes || 120) / 60),
+          mins: (al.duration_minutes || 120) % 60,
+          use_gemini_api: !!al.use_gemini_api,
+          gemini_api_key: al.gemini_api_key || '',
+          gemini_model: al.gemini_model || 'gemini-2.5-flash-lite',
+          keywordsText: (al.keywords || []).join(', '),
+          channelsText: (al.whitelisted_channels || []).join('\n'),
+        };
+      }
+    },
+
+    async fetchState(fillSettings = false) {
+      try {
+        const d = await this.api('/api/state');
+        this.applyData(d, fillSettings);
+      } catch (_) {
+        this.online = false;
+      }
+    },
+
+    async loadApps(notify = false) {
+      try {
+        const data = await this.api('/api/running-apps');
+        this.apps = data.entries || [];
+        if (notify) this.showToast(`Loaded ${this.apps.length} apps.`);
+      } catch (_) {}
+    },
+
+    // Smart App Search across Open Now, Installed & Microsoft Apps, and Running .exe Processes
+    filterApps(query) {
+      const q = (query || '').trim().toLowerCase();
+      const catRank = c => c === 'Open Now' ? 0 : c.startsWith('Installed') ? 1 : 2;
+      if (!q) {
+        return [...this.apps].sort((a, b) => catRank(a.category) - catRank(b.category)).slice(0, 45);
+      }
+      const tokens = q.split(/\s+/).filter(Boolean);
+      const scored = [];
+      for (const app of this.apps) {
+        const valL = (app.value || '').toLowerCase();
+        const lblL = (app.label || '').toLowerCase();
+        const hay = `${valL} ${lblL} ${(app.category || '').toLowerCase()}`;
+        if (!tokens.every(t => hay.includes(t))) continue;
+        let score = catRank(app.category) * 10;
+        if (valL === q) score -= 40;
+        else if (valL.startsWith(q)) score -= 25;
+        else if (lblL.startsWith(q)) score -= 15;
+        scored.push({ app, score });
+      }
+      scored.sort((a, b) => a.score - b.score || a.app.value.localeCompare(b.app.value));
+      return scored.slice(0, 45).map(x => x.app);
+    },
+
+    shortCategory(cat) {
+      if (cat === 'Open Now') return 'Open';
+      if (cat.startsWith('Installed')) return 'App';
+      return '.exe';
+    },
+
+    // Formatting & Date Helpers
+    todayKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    },
+    lastKeys(n) {
+      const out = [], d = new Date();
+      for (let i = n - 1; i >= 0; i--) {
+        const dt = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i);
+        out.push(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`);
+      }
+      return out;
+    },
+    daySecs(d) {
+      return d ? Math.max(d.focus_secs || 0, (d.al_video_secs || 0) + (d.study_app_secs || 0)) : 0;
+    },
+    fmtDur(s) {
+      s = Math.max(0, Math.floor(s || 0));
+      const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+      const p = n => String(n).padStart(2, '0');
+      return d > 0 ? `${d}d ${p(h)}h ${p(m)}m` : `${p(h)}:${p(m)}:${p(sec)}`;
+    },
+    fmtHm(s) {
+      s = Math.max(0, Math.floor(s || 0));
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+      return h > 0 ? `${h}h ${m}m` : `${m}m`;
+    },
+
+    // Computed Getters
+    get connectionState() {
+      if (!this.online) return 'offline';
+      const hb = this.state.locks?.last_extension_heartbeat || 0;
+      return (hb > 0 && (this.now - hb) < 25) ? 'ok' : 'service';
+    },
+    get connectionLabel() {
+      return this.connectionState === 'ok' ? 'Connected' : this.connectionState === 'service' ? 'Service Running' : 'Offline';
+    },
+    get alFocusRem() {
+      return Math.max(0, (this.state.locks?.al_focus_until || 0) - this.now);
+    },
+    get appFocusRem() {
+      let maxU = this.state.locks?.app_focus_until || 0;
+      for (const r of this.state.app_triggers || []) {
+        if ((r.active_until || 0) > maxU) maxU = r.active_until;
+      }
+      return Math.max(0, maxU - this.now);
+    },
+    get mealBreakRem() {
+      return Math.max(0, (this.state.meal_break?.active_until || 0) - this.now);
+    },
+    get activeLockCount() {
+      return (this.alFocusRem > 0 ? 1 : 0) + (this.appFocusRem > 0 ? 1 : 0);
+    },
+    get examDaysLeft() {
+      const tk = this.todayKey();
+      const ex = this.state.exam_date || '2027-08-01';
+      return Math.max(0, Math.ceil((new Date(ex + 'T00:00:00') - new Date(tk + 'T00:00:00')) / 86400000));
+    },
+    get todayEntry() {
+      return (this.state.daily_activity || {})[this.todayKey()] || {};
+    },
+    get todaySecs() {
+      return this.daySecs(this.todayEntry);
+    },
+    get todayBlockedCount() {
+      return this.todayEntry.blocked_attempts || 0;
+    },
+    get todayVideos() {
+      return this.todayEntry.videos_watched || [];
+    },
+    get streakDays() {
+      const daily = this.state.daily_activity || {};
+      const back = this.lastKeys(90).reverse();
+      let streak = 0;
+      for (let i = 0; i < back.length; i++) {
+        if (this.daySecs(daily[back[i]]) >= 900) streak++;
+        else if (i === 0) continue;
+        else break;
+      }
+      return streak;
+    },
+    get weekStats() {
+      const daily = this.state.daily_activity || {};
+      let total = 0, maths = 0, physics = 0, ict = 0, general = 0;
+      const hourly = new Array(24).fill(0);
+      for (const k of this.lastKeys(7)) {
+        const d = daily[k];
+        if (!d) continue;
+        total += this.daySecs(d);
+        maths += d.subjects?.combined_maths || 0;
+        physics += d.subjects?.physics || 0;
+        ict += d.subjects?.ict || 0;
+        general += d.subjects?.general_al || 0;
+        (d.hourly_focus_secs || []).forEach((v, h) => { if (h < 24) hourly[h] += v; });
+      }
+      return { total, maths, physics, ict, general, hourly };
+    },
+    get activeBlockedSummary() {
+      const apps = new Set();
+      if (this.alFocusRem > 0) (this.state.focus_blocked_apps || []).forEach(a => apps.add(a));
+      for (const r of this.state.app_triggers || []) {
+        if ((r.active_until || 0) > this.now) (r.blocked_apps || []).forEach(a => apps.add(a));
+      }
+      if (apps.size > 0) return 'Blurred now: ' + Array.from(apps).join(', ');
+      return `${(this.state.focus_blocked_apps || []).length} apps & ${(this.state.focus_blocked_sites || []).length} sites ready`;
+    },
+    get bars14() {
+      const daily = this.state.daily_activity || {};
+      const keys = this.lastKeys(14);
+      const vals = keys.map(k => this.daySecs(daily[k]) / 3600);
+      const maxH = Math.max(2, ...vals);
+      return keys.map((k, i) => {
+        const hrs = vals[i];
+        const pct = Math.max(4, Math.round((hrs / maxH) * 85));
+        return { key: k, day: k.slice(8), hrs, pct, isToday: i === 13 };
+      });
+    },
+    get subjectBars() {
+      const w = this.weekStats;
+      const tot = Math.max(1, w.maths + w.physics + w.ict + w.general);
+      return [
+        { name: 'Combined Maths', secs: w.maths, pct: Math.round((w.maths / tot) * 100), color: 'var(--ink)' },
+        { name: 'Physics', secs: w.physics, pct: Math.round((w.physics / tot) * 100), color: '#5fb3a2' },
+        { name: 'ICT', secs: w.ict, pct: Math.round((w.ict / tot) * 100), color: '#e07ab2' },
+        { name: 'General A/L', secs: w.general, pct: Math.round((w.general / tot) * 100), color: '#e2b24c' },
+      ];
+    },
+    get hourlyBars() {
+      const hourly = this.weekStats.hourly;
+      const maxHr = Math.max(600, ...hourly);
+      return hourly.map((secs, hr) => {
+        const pct = secs > 0 ? Math.max(8, Math.round((secs / maxHr) * 84)) : 4;
+        return { hr, secs, pct };
+      });
+    },
+
+    // Monthly Calendar Grid (Mon..Sun)
+    get calMonthLabel() {
+      return new Date(this.calYear, this.calMonth, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    },
+    shiftCalMonth(delta) {
+      const d = new Date(this.calYear, this.calMonth + delta, 1);
+      this.calYear = d.getFullYear();
+      this.calMonth = d.getMonth();
+    },
+    get calDays() {
+      const daily = this.state.daily_activity || {};
+      const tk = this.todayKey();
+      const first = new Date(this.calYear, this.calMonth, 1);
+      const startDow = (first.getDay() + 6) % 7; // Mon=0..Sun=6
+      const daysInMonth = new Date(this.calYear, this.calMonth + 1, 0).getDate();
+      const totalCells = (startDow + daysInMonth) > 35 ? 42 : 35;
+      const cells = [];
+      for (let i = 0; i < totalCells; i++) {
+        const dt = new Date(this.calYear, this.calMonth, 1 - startDow + i);
+        const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        cells.push({
+          key,
+          day: dt.getDate(),
+          inMonth: dt.getMonth() === this.calMonth,
+          isToday: key === tk,
+          hasStudy: this.daySecs(daily[key]) >= 300,
+        });
+      }
+      return cells;
+    },
+    get selectedDaySummary() {
+      const d = (this.state.daily_activity || {})[this.selectedCalDay];
+      if (!d) return 'No tracked focus';
+      return `${this.fmtHm(this.daySecs(d))} focus · ${d.blocked_attempts || 0} blocked`;
+    },
+
+    pendingAppUntil(app) {
+      const map = this.state.pending_app_removals || {};
+      const match = Object.keys(map).find(k => k.toLowerCase() === app.toLowerCase());
+      return match ? map[match] : 0;
+    },
+    pendingSiteUntil(site) {
+      return (this.state.pending_site_removals || {})[site] || 0;
+    },
+
+    // Quick Actions from Global Search
+    async quickAddFocusApp(name) {
+      if (!name) return;
+      await this.addFocusApp(name);
+    },
+    quickStartRule(name) {
+      this.ruleForm.trigger = name;
+      this.tab = 'rules';
+      this.showToast(`Trigger set to ${name}. Pick apps to block and save.`);
+    },
+
+    addDraftRuleApp(raw) {
+      const v = (raw || '').trim();
+      if (!v) return;
+      if (!this.ruleForm.blockedApps.some(x => x.toLowerCase() === v.toLowerCase())) {
+        this.ruleForm.blockedApps.push(v);
+      }
+      this.ruleForm.blockAppQuery = '';
+    },
+
+    async toggleMealBreak() {
+      try {
+        if (this.mealBreakRem > 0) {
+          this.applyData(await this.api('/api/meal-break/end', {}));
+          this.showToast('Meal break ended. All locks restored.');
+        } else {
+          this.applyData(await this.api('/api/meal-break/start', {}));
+          this.showToast('20-minute Meal Break started.');
+        }
+      } catch (e) { this.showToast(e.message, true); }
+    },
+
+    async saveRule() {
+      const process_name = this.ruleForm.trigger.trim();
+      const mins = (Number(this.ruleForm.hrs) || 0) * 60 + (Number(this.ruleForm.mins) || 0);
+      if (!process_name) return this.showToast('Search or type a trigger app first.', true);
+      if (mins < 1) return this.showToast('Set a duration of at least 1 minute.', true);
+      const apps = [...this.ruleForm.blockedApps];
+      const extra = this.ruleForm.blockAppQuery.trim();
+      if (extra && !apps.some(x => x.toLowerCase() === extra.toLowerCase())) apps.push(extra);
+      const sites = this.ruleForm.sites.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+      try {
+        this.applyData(await this.api('/api/triggers/upsert', {
+          process_name,
+          duration_minutes: mins,
+          blocked_apps: apps,
+          blocked_sites: sites,
+          include_global_lists: apps.length === 0 && sites.length === 0,
+        }));
+        this.ruleForm.trigger = '';
+        this.ruleForm.blockAppQuery = '';
+        this.ruleForm.blockedApps = [];
+        this.ruleForm.sites = '';
+        this.showToast(`Rule saved for ${process_name}.`);
+      } catch (e) { this.showToast(e.message, true); }
+    },
+
+    async removeRule(name) {
+      try { this.applyData(await this.api('/api/triggers/remove', { process_name: name })); this.showToast('Rule removed.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+
+    async addFocusApp(raw) {
+      const process_name = (raw || '').trim();
+      if (!process_name) return this.showToast('Search or type an app name first.', true);
+      try {
+        this.applyData(await this.api('/api/focus-apps/add', { process_name }));
+        this.focusAppQuery = '';
+        this.showToast(`Added ${process_name}.`);
+      } catch (e) { this.showToast(e.message, true); }
+    },
+    async reqRemoveApp(name) {
+      try { this.applyData(await this.api('/api/focus-apps/request-remove', { process_name: name })); this.showToast('1-hour removal countdown started.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+    async cancelRemoveApp(name) {
+      try { this.applyData(await this.api('/api/focus-apps/cancel-remove', { process_name: name })); this.showToast('Removal cancelled.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+    async confirmRemoveApp(name) {
+      try { this.applyData(await this.api('/api/focus-apps/remove', { process_name: name })); this.showToast('App removed.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+
+    async addFocusSite() {
+      const domain = this.focusSiteInput.trim();
+      if (!domain) return;
+      try {
+        this.applyData(await this.api('/api/focus-sites/add', { domain }));
+        this.focusSiteInput = '';
+        this.showToast(`Added ${domain}.`);
+      } catch (e) { this.showToast(e.message, true); }
+    },
+    async reqRemoveSite(domain) {
+      try { this.applyData(await this.api('/api/focus-sites/request-remove', { domain })); this.showToast('3-hour removal countdown started.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+    async cancelRemoveSite(domain) {
+      try { this.applyData(await this.api('/api/focus-sites/cancel-remove', { domain })); this.showToast('Removal cancelled.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+    async confirmRemoveSite(domain) {
+      try { this.applyData(await this.api('/api/focus-sites/remove', { domain })); this.showToast('Site removed.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+
+    async addStrictSite() {
+      const domain = this.strictInput.trim();
+      if (!domain) return;
+      try {
+        this.applyData(await this.api('/api/strict-sites/add', { domain, lock_hours: Number(this.strictHours) || 72 }));
+        this.strictInput = '';
+        this.showToast(`Locked ${domain}.`);
+      } catch (e) { this.showToast(e.message, true); }
+    },
+    async removeStrictSite(domain) {
+      try { this.applyData(await this.api('/api/strict-sites/remove', { domain })); this.showToast('Site removed.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+
+    async saveExamDate() {
+      try { this.applyData(await this.api('/api/exam-date/update', { exam_date: this.examDateDraft })); this.showToast('Exam date saved.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+
+    async runAiReview() {
+      const key = (this.state.al_study?.gemini_api_key || '').trim();
+      const model = this.state.al_study?.gemini_model || 'gemini-2.5-flash-lite';
+      if (!key) { this.aiOutput = 'Add your Gemini API key in A/L Mode & Settings first.'; return; }
+      const tk = this.todayKey(), daily = this.state.daily_activity || {}, today = daily[tk] || {};
+      const week = this.lastKeys(7).map(k => {
+        const d = daily[k] || {};
+        return `${k}: total=${this.fmtHm(this.daySecs(d))}, maths=${this.fmtHm(d.subjects?.combined_maths || 0)}, physics=${this.fmtHm(d.subjects?.physics || 0)}, ict=${this.fmtHm(d.subjects?.ict || 0)}, blocked=${d.blocked_attempts || 0}`;
+      }).join('\n');
+      const prompt = `Coach a Sri Lankan GCE A/L 2nd Shy student (Combined Maths, Physics, ICT). Exam: ${this.state.exam_date}. Today: ${tk}.\nToday videos: ${(today.videos_watched || []).join('; ') || 'None'}.\nLast 7 days:\n${week}\nGive a concise, honest review (no emojis): real work done today vs 7 days, subject balance across Maths/Physics/ICT, and 3 concrete actions for tomorrow. ` +
+        (this.aiTone === 'singlish' ? 'Write in natural Sri Lankan Singlish with a direct 2nd-shy self-questioning tone.' : 'Write in clear direct English.');
+      this.aiLoading = true;
+      this.aiOutput = 'Analyzing...';
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 480 } })
+        });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error?.message || ('HTTP ' + r.status));
+        this.aiOutput = j.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || 'No response.';
+      } catch (e) { this.aiOutput = 'Error: ' + e.message; }
+      finally { this.aiLoading = false; }
+    },
+
+    async testGeminiKey() {
+      const key = this.settingsForm.gemini_api_key.trim();
+      const model = this.settingsForm.gemini_model;
+      if (!key) return this.showToast('Enter Gemini API key first.', true);
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply OK' }] }] })
+        });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error?.message || ('HTTP ' + r.status));
+        this.showToast(`Gemini API works (${model}).`);
+      } catch (e) { this.showToast('Test failed: ' + e.message, true); }
+    },
+
+    async resetAlDefaults() {
+      try { this.applyData(await this.api('/api/al-config/reset-defaults', {}), true); this.showToast('Loaded Combined Maths, Physics & ICT defaults.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+
+    async saveSettings() {
+      const mins = Math.max(1, (Number(this.settingsForm.hrs) || 0) * 60 + (Number(this.settingsForm.mins) || 0));
+      const keywords = this.settingsForm.keywordsText.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+      const whitelisted_channels = this.settingsForm.channelsText.split(/\n+/).map(s => s.trim()).filter(Boolean);
+      try {
+        this.applyData(await this.api('/api/al-config/update', {
+          enabled: this.settingsForm.enabled,
+          block_shorts: this.settingsForm.block_shorts,
+          youtube_pause_gate: this.settingsForm.youtube_pause_gate,
+          duration_minutes: mins,
+          keywords,
+          whitelisted_channels,
+          use_gemini_api: this.settingsForm.use_gemini_api,
+          gemini_api_key: this.settingsForm.gemini_api_key.trim(),
+          gemini_model: this.settingsForm.gemini_model,
+        }), true);
+        this.showToast('Settings saved.');
+      } catch (e) { this.showToast(e.message, true); }
+    },
+
+    async saveQuotes() {
+      const quotes = this.quotesText.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      try {
+        this.applyData(await this.api('/api/quotes/update', { quotes }), false);
+        this.quotesText = (this.state.custom_quotes || []).join('\n');
+        this.showToast(`Saved ${(this.state.custom_quotes || []).length} custom quote(s).`);
+      } catch (e) { this.showToast(e.message, true); }
+    },
+
+    async generateQuotesWithGemini() {
+      const key = (this.settingsForm.gemini_api_key || this.state.al_study?.gemini_api_key || '').trim();
+      const model = this.settingsForm.gemini_model || this.state.al_study?.gemini_model || 'gemini-2.5-flash-lite';
+      if (!key) return this.showToast('Paste your Gemini API key above first.', true);
+      const count = Math.min(100, Math.max(5, Number(this.quoteGenCount) || 25));
+      const style = (this.quotePrompt || '').trim() || 'Short, direct study focus reminders';
+      const prompt = `Generate exactly ${count} unique, punchy one-line focus/discipline reminders for a distraction blocker screen. Style/topic: ${style}. Rules: output ONLY the lines (one quote per line), no numbering, no bullet points, no markdown, no intro or outro.`;
+      this.quoteGenerating = true;
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.85, maxOutputTokens: 1600 } })
+        });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error?.message || ('HTTP ' + r.status));
+        const raw = j.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const fresh = raw
+          .split(/\r?\n/)
+          .map(l => l.replace(/^\s*(?:\d+[\.\)\-]|[\*\-\•])\s*/, '').replace(/^["'“”]+|["'“”]+$/g, '').trim())
+          .filter(l => l.length >= 6);
+        if (!fresh.length) throw new Error('Gemini returned no usable lines.');
+        const merged = [...(this.quotesText.split(/\r?\n/).map(s => s.trim()).filter(Boolean)), ...fresh];
+        this.quotesText = Array.from(new Set(merged)).join('\n');
+        await this.saveQuotes();
+        this.showToast(`Added ${fresh.length} Gemini quotes.`);
+      } catch (e) { this.showToast('Generate failed: ' + e.message, true); }
+      finally { this.quoteGenerating = false; }
+    },
+
+    async toggleHostsMode(val) {
+      try { this.applyData(await this.api('/api/hosts-mode/update', { strict_hosts_block: val })); this.showToast('Updated hosts mode.'); }
+      catch (e) { this.showToast(e.message, true); }
+    },
+  };
+}
+</script>
+</body>
+</html>

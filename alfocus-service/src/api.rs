@@ -1,0 +1,809 @@
+use crate::hosts;
+use crate::procwatch::{self, DesktopWindowInfo};
+use crate::state::{
+    matches_app_rule, save_state, AppState, ClockGuard, DEFAULT_LOCK_DAYS, SERVICE_PORT,
+};
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const DASHBOARD_HTML: &str = include_str!("dashboard.html");
+const ALPINE_JS: &str = include_str!("vendor/alpine.min.js");
+const ICON_SVG: &str = include_str!("../../docs/icon.svg");
+const BLOCKED_HTML: &str = include_str!("../../extension/blocked.html");
+const BLOCKED_JS: &str = include_str!("../../extension/blocked.js");
+const QUOTES_JS: &str = include_str!("../../extension/quotes_singlish.js");
+
+pub struct SharedContext {
+    pub state: Mutex<AppState>,
+    pub state_path: PathBuf,
+    pub clock: ClockGuard,
+    pub hosts_warning: Mutex<Option<String>>,
+    pub desktop_windows: Mutex<Vec<DesktopWindowInfo>>,
+    pub installed_apps: Mutex<Vec<String>>,
+}
+
+impl SharedContext {
+    pub fn sync_hosts_locked(&self, state: &AppState, now: u64) {
+        let domains = state.hosts_enforced_domains(now);
+        match hosts::sync_hosts_block(&domains) {
+            Ok(_) => {
+                if let Ok(mut w) = self.hosts_warning.lock() {
+                    *w = None;
+                }
+            }
+            Err(e) => {
+                if let Ok(mut w) = self.hosts_warning.lock() {
+                    *w = Some(e);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct StateResponse {
+    now: u64,
+    service_version: &'static str,
+    hosts_warning: Option<String>,
+    active_blocked_domains: Vec<String>,
+    app_focus_active: bool,
+    app_focus_remaining_secs: u64,
+    al_focus_active: bool,
+    al_focus_remaining_secs: u64,
+    meal_break_active: bool,
+    meal_break_remaining_secs: u64,
+    meal_breaks_left_today: u8,
+    state: AppState,
+}
+
+#[derive(Deserialize)]
+struct AddStrictSiteReq {
+    domain: String,
+    lock_hours: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct DomainReq {
+    domain: String,
+}
+
+#[derive(Deserialize)]
+struct ProcessReq {
+    process_name: String,
+}
+
+#[derive(Deserialize)]
+struct UpsertTriggerReq {
+    process_name: String,
+    duration_minutes: u64,
+    #[serde(default)]
+    blocked_apps: Vec<String>,
+    #[serde(default)]
+    blocked_sites: Vec<String>,
+    include_global_lists: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct TriggerAlReq {
+    title: Option<String>,
+    channel: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct UpdateHostsModeReq {
+    strict_hosts_block: bool,
+}
+
+#[derive(Deserialize)]
+struct UpdateExamDateReq {
+    exam_date: String,
+}
+
+#[derive(Deserialize)]
+struct UpdateQuotesReq {
+    quotes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct DesktopSnapshotReq {
+    #[serde(default)]
+    windows: Vec<DesktopWindowInfo>,
+    #[serde(default)]
+    installed_apps: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct VideoPulseReq {
+    title: Option<String>,
+    channel: Option<String>,
+    secs: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct UpdateAlConfigReq {
+    enabled: Option<bool>,
+    duration_minutes: Option<u64>,
+    block_shorts: Option<bool>,
+    youtube_pause_gate: Option<bool>,
+    keywords: Option<Vec<String>>,
+    whitelisted_channels: Option<Vec<String>>,
+    use_gemini_api: Option<bool>,
+    gemini_api_key: Option<String>,
+    gemini_model: Option<String>,
+}
+
+pub fn run_http_server(ctx: Arc<SharedContext>, stop_flag: Arc<AtomicBool>) {
+    let addr = format!("127.0.0.1:{}", SERVICE_PORT);
+    let listener = loop {
+        if stop_flag.load(Ordering::SeqCst) {
+            return;
+        }
+        match TcpListener::bind(&addr) {
+            Ok(l) => break l,
+            Err(e) => {
+                eprintln!("Failed to bind HTTP server on {}: {}", addr, e);
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+    };
+    let _ = listener.set_nonblocking(true);
+
+    while !stop_flag.load(Ordering::SeqCst) {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let ctx_clone = Arc::clone(&ctx);
+                std::thread::spawn(move || handle_connection(stream, &ctx_clone));
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            Err(_) => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+    }
+}
+
+fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+
+    let mut raw = Vec::with_capacity(4096);
+    let mut buf = [0u8; 4096];
+    let mut header_end: Option<usize> = None;
+    let mut content_length: usize = 0;
+
+    loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&buf[..n]);
+                if header_end.is_none() {
+                    if let Some(pos) = find_subsequence(&raw, b"\r\n\r\n") {
+                        header_end = Some(pos + 4);
+                        let hdr_str = String::from_utf8_lossy(&raw[..pos]);
+                        for line in hdr_str.lines() {
+                            if let Some((k, v)) = line.split_once(':') {
+                                if k.trim().eq_ignore_ascii_case("content-length") {
+                                    content_length = v.trim().parse::<usize>().unwrap_or(0);
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(end) = header_end {
+                    if raw.len() >= end + content_length {
+                        break;
+                    }
+                }
+                if raw.len() > 512 * 1024 {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+
+    let Some(end) = header_end else {
+        return;
+    };
+
+    let header_str = String::from_utf8_lossy(&raw[..end]);
+    let mut lines = header_str.lines();
+    let req_line = lines.next().unwrap_or("");
+    let mut parts = req_line.split_whitespace();
+    let method = parts.next().unwrap_or("GET");
+    let full_path = parts.next().unwrap_or("/");
+    let path = full_path.split('?').next().unwrap_or("/");
+    let body_bytes = if raw.len() >= end { &raw[end..] } else { &[] };
+    let body_str = String::from_utf8_lossy(&body_bytes[..body_bytes.len().min(content_length)]);
+
+    if method == "OPTIONS" {
+        send_response(&mut stream, 204, "text/plain", "");
+        return;
+    }
+
+    match (method, path) {
+        ("GET", "/") | ("GET", "/index.html") => {
+            send_response(&mut stream, 200, "text/html; charset=utf-8", DASHBOARD_HTML);
+        }
+        ("GET", "/alpine.min.js") => {
+            send_response(&mut stream, 200, "application/javascript; charset=utf-8", ALPINE_JS);
+        }
+        ("GET", "/icon.svg") => {
+            send_response(&mut stream, 200, "image/svg+xml; charset=utf-8", ICON_SVG);
+        }
+        ("GET", "/blocked") | ("GET", "/blocked.html") => {
+            send_response(&mut stream, 200, "text/html; charset=utf-8", BLOCKED_HTML);
+        }
+        ("GET", "/blocked.js") => {
+            send_response(&mut stream, 200, "application/javascript; charset=utf-8", BLOCKED_JS);
+        }
+        ("GET", "/quotes_singlish.js") => {
+            send_response(&mut stream, 200, "application/javascript; charset=utf-8", QUOTES_JS);
+        }
+        ("GET", "/api/health") => {
+            send_json(&mut stream, 200, &serde_json::json!({ "ok": true, "service": "ALFocus" }));
+        }
+        ("GET", "/api/state") => {
+            let now = ctx.clock.now();
+            let guard = ctx.state.lock().unwrap();
+            let resp = build_state_response(&guard, ctx, now);
+            send_json(&mut stream, 200, &resp);
+        }
+        ("GET", "/api/quotes") => {
+            let guard = ctx.state.lock().unwrap();
+            send_json(&mut stream, 200, &serde_json::json!({ "quotes": guard.custom_quotes }));
+        }
+        ("POST", "/api/quotes/update") => {
+            match serde_json::from_str::<UpdateQuotesReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut cleaned: Vec<String> = Vec::new();
+                    for q in req.quotes {
+                        let s = q.trim().to_string();
+                        if !s.is_empty() && !cleaned.contains(&s) {
+                            cleaned.push(s);
+                            if cleaned.len() >= 2000 {
+                                break;
+                            }
+                        }
+                    }
+                    let mut guard = ctx.state.lock().unwrap();
+                    guard.custom_quotes = cleaned;
+                    save_state(&ctx.state_path, &mut guard, now);
+                    let resp = build_state_response(&guard, ctx, now);
+                    send_json(&mut stream, 200, &resp);
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("GET", "/api/running-apps") => {
+            let wins = ctx.desktop_windows.lock().unwrap().clone();
+            let mut installed = ctx.installed_apps.lock().unwrap().clone();
+            if installed.is_empty() {
+                installed = procwatch::discover_installed_start_apps();
+                if !installed.is_empty() {
+                    if let Ok(mut g) = ctx.installed_apps.lock() {
+                        *g = installed.clone();
+                    }
+                }
+            }
+            let entries = procwatch::build_app_picker_list(&wins, &installed);
+            send_json(&mut stream, 200, &serde_json::json!({ "entries": entries }));
+        }
+        ("POST", "/api/desktop-snapshot") => {
+            let req = serde_json::from_str::<DesktopSnapshotReq>(&body_str).unwrap_or(
+                DesktopSnapshotReq {
+                    windows: Vec::new(),
+                    installed_apps: Vec::new(),
+                },
+            );
+            if let Ok(mut g) = ctx.desktop_windows.lock() {
+                *g = req.windows.clone();
+            }
+            if !req.installed_apps.is_empty() {
+                if let Ok(mut g) = ctx.installed_apps.lock() {
+                    *g = req.installed_apps;
+                }
+            }
+
+            let now = ctx.clock.now();
+            let mut guard = ctx.state.lock().unwrap();
+            let triggers = guard.app_triggers.clone();
+            let mut changed = false;
+            for rule in &triggers {
+                if !rule.enabled {
+                    continue;
+                }
+                let matched = req.windows.iter().any(|w| {
+                    matches_app_rule(&rule.process_name, &w.process_name, &w.title, &w.exe_path)
+                });
+                if matched && guard.trigger_app_focus(&rule.process_name, rule.duration_minutes, now) {
+                    changed = true;
+                }
+            }
+            if changed {
+                save_state(&ctx.state_path, &mut guard, now);
+            }
+            let active_apps = guard.active_blocked_app_targets(now);
+            let active_triggers: Vec<String> = guard
+                .app_triggers
+                .iter()
+                .filter(|t| t.enabled && t.active_until > now)
+                .map(|t| t.process_name.clone())
+                .collect();
+            send_json(
+                &mut stream,
+                200,
+                &serde_json::json!({
+                    "now": now,
+                    "active_blocked_apps": active_apps,
+                    "active_trigger_apps": active_triggers,
+                    "custom_quotes": guard.custom_quotes,
+                }),
+            );
+        }
+        ("POST", "/api/heartbeat") => {
+            let now = ctx.clock.now();
+            let mut guard = ctx.state.lock().unwrap();
+            guard.locks.last_extension_heartbeat = now;
+            let resp = build_state_response(&guard, ctx, now);
+            send_json(&mut stream, 200, &resp);
+        }
+        ("POST", "/api/strict-sites/add") => {
+            match serde_json::from_str::<AddStrictSiteReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let hours = req.lock_hours.unwrap_or(DEFAULT_LOCK_DAYS * 24);
+                    let mut guard = ctx.state.lock().unwrap();
+                    match guard.add_strict_site(&req.domain, hours, now) {
+                        Ok(()) => {
+                            save_state(&ctx.state_path, &mut guard, now);
+                            ctx.sync_hosts_locked(&guard, now);
+                            let resp = build_state_response(&guard, ctx, now);
+                            send_json(&mut stream, 200, &resp);
+                        }
+                        Err(e) => send_error(&mut stream, 400, &e),
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/strict-sites/remove") => {
+            match serde_json::from_str::<DomainReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    match guard.remove_strict_site(&req.domain, now) {
+                        Ok(()) => {
+                            save_state(&ctx.state_path, &mut guard, now);
+                            ctx.sync_hosts_locked(&guard, now);
+                            let resp = build_state_response(&guard, ctx, now);
+                            send_json(&mut stream, 200, &resp);
+                        }
+                        Err(e) => send_error(&mut stream, 403, &e),
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/focus-sites/add") => {
+            match serde_json::from_str::<DomainReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    match guard.add_focus_site(&req.domain) {
+                        Ok(()) => {
+                            save_state(&ctx.state_path, &mut guard, now);
+                            ctx.sync_hosts_locked(&guard, now);
+                            let resp = build_state_response(&guard, ctx, now);
+                            send_json(&mut stream, 200, &resp);
+                        }
+                        Err(e) => send_error(&mut stream, 400, &e),
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/focus-sites/request-remove") => {
+            match serde_json::from_str::<DomainReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    match guard.request_focus_site_removal(&req.domain, now) {
+                        Ok(_) => {
+                            save_state(&ctx.state_path, &mut guard, now);
+                            let resp = build_state_response(&guard, ctx, now);
+                            send_json(&mut stream, 200, &resp);
+                        }
+                        Err(e) => send_error(&mut stream, 400, &e),
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/focus-sites/cancel-remove") => {
+            match serde_json::from_str::<DomainReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    guard.cancel_focus_site_removal(&req.domain);
+                    save_state(&ctx.state_path, &mut guard, now);
+                    let resp = build_state_response(&guard, ctx, now);
+                    send_json(&mut stream, 200, &resp);
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/focus-sites/remove") => {
+            match serde_json::from_str::<DomainReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    match guard.remove_focus_site(&req.domain, now) {
+                        Ok(()) => {
+                            save_state(&ctx.state_path, &mut guard, now);
+                            ctx.sync_hosts_locked(&guard, now);
+                            let resp = build_state_response(&guard, ctx, now);
+                            send_json(&mut stream, 200, &resp);
+                        }
+                        Err(e) => send_error(&mut stream, 403, &e),
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/focus-apps/add") => {
+            match serde_json::from_str::<ProcessReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    match guard.add_focus_app(&req.process_name) {
+                        Ok(()) => {
+                            save_state(&ctx.state_path, &mut guard, now);
+                            let resp = build_state_response(&guard, ctx, now);
+                            send_json(&mut stream, 200, &resp);
+                        }
+                        Err(e) => send_error(&mut stream, 400, &e),
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/focus-apps/request-remove") => {
+            match serde_json::from_str::<ProcessReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    match guard.request_focus_app_removal(&req.process_name, now) {
+                        Ok(_) => {
+                            save_state(&ctx.state_path, &mut guard, now);
+                            let resp = build_state_response(&guard, ctx, now);
+                            send_json(&mut stream, 200, &resp);
+                        }
+                        Err(e) => send_error(&mut stream, 400, &e),
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/focus-apps/cancel-remove") => {
+            match serde_json::from_str::<ProcessReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    guard.cancel_focus_app_removal(&req.process_name);
+                    save_state(&ctx.state_path, &mut guard, now);
+                    let resp = build_state_response(&guard, ctx, now);
+                    send_json(&mut stream, 200, &resp);
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/focus-apps/remove") => {
+            match serde_json::from_str::<ProcessReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    match guard.remove_focus_app(&req.process_name, now) {
+                        Ok(()) => {
+                            save_state(&ctx.state_path, &mut guard, now);
+                            let resp = build_state_response(&guard, ctx, now);
+                            send_json(&mut stream, 200, &resp);
+                        }
+                        Err(e) => send_error(&mut stream, 403, &e),
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/triggers/upsert") => {
+            match serde_json::from_str::<UpsertTriggerReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let include_global = req.include_global_lists.unwrap_or_else(|| {
+                        req.blocked_apps.is_empty() && req.blocked_sites.is_empty()
+                    });
+                    let mut guard = ctx.state.lock().unwrap();
+                    match guard.upsert_trigger(
+                        &req.process_name,
+                        req.duration_minutes,
+                        req.blocked_apps,
+                        req.blocked_sites,
+                        include_global,
+                    ) {
+                        Ok(()) => {
+                            save_state(&ctx.state_path, &mut guard, now);
+                            let resp = build_state_response(&guard, ctx, now);
+                            send_json(&mut stream, 200, &resp);
+                        }
+                        Err(e) => send_error(&mut stream, 400, &e),
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/triggers/remove") => {
+            match serde_json::from_str::<ProcessReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    match guard.remove_trigger(&req.process_name, now) {
+                        Ok(()) => {
+                            save_state(&ctx.state_path, &mut guard, now);
+                            let resp = build_state_response(&guard, ctx, now);
+                            send_json(&mut stream, 200, &resp);
+                        }
+                        Err(e) => send_error(&mut stream, 403, &e),
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/hosts-mode/update") => {
+            match serde_json::from_str::<UpdateHostsModeReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    guard.strict_hosts_block = req.strict_hosts_block;
+                    save_state(&ctx.state_path, &mut guard, now);
+                    ctx.sync_hosts_locked(&guard, now);
+                    let resp = build_state_response(&guard, ctx, now);
+                    send_json(&mut stream, 200, &resp);
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/exam-date/update") => {
+            match serde_json::from_str::<UpdateExamDateReq>(&body_str) {
+                Ok(req) => {
+                    let trimmed = req.exam_date.trim().to_string();
+                    if trimmed.len() == 10 && trimmed.chars().nth(4) == Some('-') && trimmed.chars().nth(7) == Some('-') {
+                        let now = ctx.clock.now();
+                        let mut guard = ctx.state.lock().unwrap();
+                        guard.exam_date = trimmed;
+                        save_state(&ctx.state_path, &mut guard, now);
+                        let resp = build_state_response(&guard, ctx, now);
+                        send_json(&mut stream, 200, &resp);
+                    } else {
+                        send_error(&mut stream, 400, "Invalid date format (use YYYY-MM-DD)");
+                    }
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/analytics/video-pulse") => {
+            let req = serde_json::from_str::<VideoPulseReq>(&body_str).unwrap_or(VideoPulseReq {
+                title: None,
+                channel: None,
+                secs: Some(15),
+            });
+            let now = ctx.clock.now();
+            let mut guard = ctx.state.lock().unwrap();
+            let title = req.title.as_deref().unwrap_or("");
+            let channel = req.channel.as_deref().unwrap_or("");
+            guard.record_al_video_pulse(title, channel, req.secs.unwrap_or(15));
+            // Keep A/L post-close lock anchored while watching so full duration counts down AFTER closing the video
+            let src = if !channel.is_empty() {
+                format!("{} ({})", title, channel)
+            } else if !title.is_empty() {
+                title.to_string()
+            } else {
+                "A/L Study Video".to_string()
+            };
+            guard.trigger_al_focus(&src, now);
+            save_state(&ctx.state_path, &mut guard, now);
+            let resp = build_state_response(&guard, ctx, now);
+            send_json(&mut stream, 200, &resp);
+        }
+        ("POST", "/api/analytics/blocked-attempt") => {
+            let now = ctx.clock.now();
+            let mut guard = ctx.state.lock().unwrap();
+            guard.record_blocked_attempt();
+            save_state(&ctx.state_path, &mut guard, now);
+            send_json(&mut stream, 200, &serde_json::json!({ "ok": true }));
+        }
+        ("POST", "/api/al-config/reset-defaults") => {
+            let now = ctx.clock.now();
+            let mut guard = ctx.state.lock().unwrap();
+            guard.al_study.keywords = crate::state::default_al_keywords();
+            guard.al_study.whitelisted_channels = crate::state::default_whitelisted_channels();
+            save_state(&ctx.state_path, &mut guard, now);
+            let resp = build_state_response(&guard, ctx, now);
+            send_json(&mut stream, 200, &resp);
+        }
+        ("POST", "/api/al-config/update") => {
+            match serde_json::from_str::<UpdateAlConfigReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    if guard.is_al_focus_active(now) && req.enabled == Some(false) {
+                        send_error(&mut stream, 403, "Cannot disable A/L Study Mode while an A/L Focus Lock is active.");
+                        return;
+                    }
+                    if let Some(v) = req.enabled {
+                        guard.al_study.enabled = v;
+                    }
+                    if let Some(v) = req.duration_minutes {
+                        guard.al_study.duration_minutes = v.clamp(1, 24 * 60);
+                    }
+                    if let Some(v) = req.block_shorts {
+                        guard.al_study.block_shorts = v;
+                    }
+                    if let Some(v) = req.youtube_pause_gate {
+                        guard.al_study.youtube_pause_gate = v;
+                    }
+                    if let Some(kws) = req.keywords {
+                        let cleaned: Vec<String> = kws
+                            .into_iter()
+                            .map(|k| k.trim().to_lowercase())
+                            .filter(|k| !k.is_empty())
+                            .collect();
+                        if !cleaned.is_empty() {
+                            guard.al_study.keywords = cleaned;
+                        }
+                    }
+                    if let Some(chs) = req.whitelisted_channels {
+                        guard.al_study.whitelisted_channels = chs
+                            .into_iter()
+                            .map(|c| c.trim().to_string())
+                            .filter(|c| !c.is_empty())
+                            .collect();
+                    }
+                    if let Some(v) = req.use_gemini_api {
+                        guard.al_study.use_gemini_api = v;
+                    }
+                    if let Some(v) = req.gemini_api_key {
+                        guard.al_study.gemini_api_key = v.trim().to_string();
+                    }
+                    if let Some(v) = req.gemini_model {
+                        let m = v.trim().to_string();
+                        if !m.is_empty() {
+                            guard.al_study.gemini_model = m;
+                        }
+                    }
+                    save_state(&ctx.state_path, &mut guard, now);
+                    let resp = build_state_response(&guard, ctx, now);
+                    send_json(&mut stream, 200, &resp);
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/meal-break/start") => {
+            let now = ctx.clock.now();
+            let mut guard = ctx.state.lock().unwrap();
+            match guard.start_meal_break(now) {
+                Ok(_) => {
+                    save_state(&ctx.state_path, &mut guard, now);
+                    ctx.sync_hosts_locked(&guard, now);
+                    let resp = build_state_response(&guard, ctx, now);
+                    send_json(&mut stream, 200, &resp);
+                }
+                Err(e) => send_error(&mut stream, 403, &e),
+            }
+        }
+        ("POST", "/api/meal-break/end") => {
+            let now = ctx.clock.now();
+            let mut guard = ctx.state.lock().unwrap();
+            guard.end_meal_break_early();
+            save_state(&ctx.state_path, &mut guard, now);
+            ctx.sync_hosts_locked(&guard, now);
+            let resp = build_state_response(&guard, ctx, now);
+            send_json(&mut stream, 200, &resp);
+        }
+        ("POST", "/api/trigger/al-study") => {
+            let req = serde_json::from_str::<TriggerAlReq>(&body_str).unwrap_or(TriggerAlReq {
+                title: None,
+                channel: None,
+            });
+            let now = ctx.clock.now();
+            let mut guard = ctx.state.lock().unwrap();
+            let src = match (req.title, req.channel) {
+                (Some(t), Some(c)) if !c.is_empty() => format!("{} ({})", t, c),
+                (Some(t), _) => t,
+                _ => "A/L Study Video".to_string(),
+            };
+            let changed = guard.trigger_al_focus(&src, now);
+            guard.locks.last_extension_heartbeat = now;
+            if changed {
+                save_state(&ctx.state_path, &mut guard, now);
+                ctx.sync_hosts_locked(&guard, now);
+            }
+            let resp = build_state_response(&guard, ctx, now);
+            send_json(&mut stream, 200, &resp);
+        }
+        _ => {
+            send_error(&mut stream, 404, "Not found");
+        }
+    }
+}
+
+fn build_state_response(state: &AppState, ctx: &SharedContext, now: u64) -> StateResponse {
+    let app_rem = state.max_app_focus_until(now).saturating_sub(now);
+    let al_rem = state.locks.al_focus_until.saturating_sub(now);
+    let meal_rem = state.meal_break.active_until.saturating_sub(now);
+    let warning = ctx.hosts_warning.lock().ok().and_then(|g| g.clone());
+    StateResponse {
+        now,
+        service_version: "1.7.0",
+        hosts_warning: warning,
+        active_blocked_domains: state.active_blocked_domains(now),
+        app_focus_active: app_rem > 0,
+        app_focus_remaining_secs: app_rem,
+        al_focus_active: al_rem > 0,
+        al_focus_remaining_secs: al_rem,
+        meal_break_active: meal_rem > 0,
+        meal_break_remaining_secs: meal_rem,
+        meal_breaks_left_today: state.meal_breaks_left_today(),
+        state: state.clone(),
+    }
+}
+
+fn send_json<T: Serialize>(stream: &mut TcpStream, status: u16, value: &T) {
+    let body = serde_json::to_string(value).unwrap_or_else(|_| "{}".to_string());
+    send_response(stream, status, "application/json; charset=utf-8", &body);
+}
+
+fn send_error(stream: &mut TcpStream, status: u16, msg: &str) {
+    send_json(stream, status, &serde_json::json!({ "error": msg }));
+}
+
+fn send_response(stream: &mut TcpStream, status: u16, content_type: &str, body: &str) {
+    let reason = match status {
+        200 => "OK",
+        204 => "No Content",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        _ => "Internal Server Error",
+    };
+    let header = format!(
+        "HTTP/1.1 {} {}\r\n\
+         Content-Type: {}\r\n\
+         Content-Length: {}\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+         Access-Control-Allow-Headers: Content-Type\r\n\
+         Cache-Control: no-store\r\n\
+         Connection: close\r\n\r\n",
+        status,
+        reason,
+        content_type,
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    if !body.is_empty() {
+        let _ = stream.write_all(body.as_bytes());
+    }
+    let _ = stream.flush();
+}
+
+fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1a1d28"/>
+      <stop offset="55%" stop-color="#11131b"/>
+      <stop offset="100%" stop-color="#0a0c12"/>
+    </linearGradient>
+
+    <pattern id="microGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1.2"/>
+    </pattern>
+
+    <linearGradient id="coreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff3d12"/>
+      <stop offset="55%" stop-color="#ff7a22"/>
+      <stop offset="100%" stop-color="#ffc247"/>
+    </linearGradient>
+
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#ff621c" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#ff8a2b" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="rimLight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.02"/>
+    </linearGradient>
+
+    <clipPath id="squircleClip">
+      <rect x="20" y="20" width="472" height="472" rx="116" ry="116"/>
+    </clipPath>
+  </defs>
+
+  <!-- Matte Dark Squircle Base -->
+  <g clip-path="url(#squircleClip)">
+    <rect x="20" y="20" width="472" height="472" fill="url(#bgGrad)"/>
+    <rect x="20" y="20" width="472" height="472" fill="url(#microGrid)"/>
+    <rect x="20" y="20" width="472" height="472" fill="url(#coreGlow)"/>
+  </g>
+  <rect x="21.5" y="21.5" width="469" height="469" rx="114.5" ry="114.5" fill="none" stroke="url(#rimLight)" stroke-width="3"/>
+
+  <!-- 4 Precision Focus-Lock Viewfinder Brackets -->
+  <path d="M 118 206 V 146 C 118 130, 130 118, 146 118 H 206" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 306 118 H 366 C 382 118, 394 130, 394 146 V 206" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 394 306 V 366 C 394 382, 382 394, 366 394 H 306" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 206 394 H 146 C 130 394, 118 382, 118 366 V 306" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Glowing Sunset-Orange Diamond Focus Core -->
+  <rect x="192" y="192" width="128" height="128" rx="28" transform="rotate(45 256 256)" fill="url(#coreGrad)"/>
+  <circle cx="256" cy="256" r="24" fill="#10121a"/>
+</svg>

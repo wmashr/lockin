@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+  :root {
+    --bg: #0b0d12;
+    --card: #151924;
+    --bdr: rgba(255,255,255,0.08);
+    --text: #f3f4f6;
+    --muted: #94a3b8;
+    --btn: #f3f4f6;
+    --btn-txt: #11141c;
+    --sec: #222838;
+    --sec-txt: #f3f4f6;
+  }
+  body.light {
+    --bg: #f6f6f7;
+    --card: #ffffff;
+    --bdr: rgba(21,23,28,0.08);
+    --text: #15171c;
+    --muted: #6b7280;
+    --btn: #15171c;
+    --btn-txt: #ffffff;
+    --sec: #e7ecea;
+    --sec-txt: #15171c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 340px;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 14px;
+  }
+  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 6px; }
+  .top-right { display: flex; align-items: center; gap: 6px; }
+  .title { font-weight: 700; font-size: 1.02rem; }
+  .theme-btn {
+    width: auto; margin: 0; padding: 3px 8px; border-radius: 999px;
+    background: var(--card); color: var(--text); border: 1px solid var(--bdr);
+    font-size: 0.72rem; font-weight: 600; cursor: pointer;
+  }
+  .status { font-size: 0.72rem; padding: 3px 8px; border-radius: 999px; background: var(--card); border: 1px solid var(--bdr); }
+  .status.ok { color: #22c55e; border-color: rgba(34,197,94,0.45); }
+  .status.off { color: #f59e0b; border-color: rgba(245,158,11,0.45); }
+
+  .mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .card {
+    background: var(--card); border: 1px solid var(--bdr); border-radius: 14px;
+    padding: 10px 12px; margin-bottom: 10px;
+  }
+  .mini-grid .card { margin-bottom: 0; }
+  .label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .val { font-size: 1.08rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .sub { font-size: 0.74rem; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .row { display: flex; gap: 6px; margin-top: 8px; }
+  input, select {
+    background: var(--bg); color: var(--text); border: 1px solid var(--bdr);
+    border-radius: 9px; padding: 6px 8px; font-size: 0.82rem;
+  }
+  input { flex: 1; min-width: 0; }
+  button {
+    width: 100%; background: var(--btn); color: var(--btn-txt); border: none;
+    border-radius: 999px; padding: 8px 10px; font-weight: 700; font-size: 0.82rem;
+    cursor: pointer; margin-top: 8px;
+  }
+  button.sec { background: var(--sec); color: var(--sec-txt); }
+  button:hover { opacity: 0.9; }
+  .msg { font-size: 0.76rem; margin-top: 6px; color: #38bdf8; min-height: 16px; }
+  .msg.err { color: #ef4444; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="title" style="display:flex;align-items:center;gap:7px">
+      <img src="icons/icon48.png" alt="LockIn" style="width:20px;height:20px;border-radius:5px">
+      <span>LockIn</span>
+    </div>
+    <div class="top-right">
+      <button class="theme-btn" id="btnTheme">Light</button>
+      <div class="status" id="svcBadge">Checking...</div>
+    </div>
+  </div>
+
+  <div class="mini-grid">
+    <div class="card">
+      <div class="label">2nd Shy Exam</div>
+      <div class="val" id="examDays">-- days</div>
+    </div>
+    <div class="card">
+      <div class="label">Studied Today</div>
+      <div class="val" id="todayStudy">0m</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">A/L Study Mode Lock</div>
+    <div class="val" id="alTimer">Inactive</div>
+    <div class="sub" id="alSource">Combined Maths • Physics • ICT</div>
+  </div>
+
+  <div class="card">
+    <div class="label">App-Triggered Focus Lock</div>
+    <div class="val" id="appTimer">Inactive</div>
+    <div class="sub" id="appSource">Active while trigger app runs &amp; after closing</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Meal Break (20 Min • 3x Daily)</div>
+    <div class="val" id="mealTimer">Ready</div>
+    <button id="btnMealBreak" class="sec" style="margin-top:6px">Start 20m Meal Break (3/3 left)</button>
+  </div>
+
+  <div class="card">
+    <div class="label">Quick-Lock Site (Cannot Remove Until Timer Ends)</div>
+    <div class="row">
+      <input type="text" id="siteInput" placeholder="e.g. instagram.com">
+      <select id="hoursSelect">
+        <option value="72" selected>3 Days</option>
+        <option value="24">1 Day</option>
+        <option value="168">7 Days</option>
+      </select>
+    </div>
+    <button id="btnLockSite">Lock Website Now</button>
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <button class="sec" id="btnDashboard">Open Analytics &amp; Settings Dashboard</button>
+
+  <script src="popup.js"></script>
+</body>
+</html>

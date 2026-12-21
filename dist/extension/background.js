@@ -1,0 +1,594 @@
+importScripts("defaults.js");
+
+const SERVICE_BASE = "http://127.0.0.1:47831";
+const SYNC_ALARM = "alfocus_sync";
+
+let cachedServiceResp = null;
+let lastSyncMs = 0;
+let serviceConnected = false;
+let lastDomainsKey = "";
+let lastIconKey = "";
+
+function fmtCountdown(secs) {
+  secs = Math.max(0, Math.floor(secs));
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  const p = n => String(n).padStart(2, "0");
+  return `${p(h)}:${p(m)}:${p(s)}`;
+}
+
+function calcDaysLeft(examDateStr) {
+  const str = examDateStr || "2027-08-01";
+  const d = new Date();
+  const todayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const diff = new Date(str + "T00:00:00") - new Date(todayStr + "T00:00:00");
+  return Math.max(0, Math.ceil(diff / 86400000));
+}
+
+function renderDaysIconImageData(size, daysText, activeMode) {
+  const canvas = new OffscreenCanvas(size, size);
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, size, size);
+
+  // Plain crisp text only (number + "Days") on transparent background — no rounded box or curves
+  const len = daysText.length;
+  const numFont =
+    len <= 2 ? Math.round(size * 0.62) :
+    len === 3 ? Math.round(size * 0.54) :
+    Math.round(size * 0.42);
+  const wordFont = Math.max(5, Math.round(size * 0.30));
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+
+  const drawText = (text, font, y) => {
+    ctx.font = font;
+    ctx.lineWidth = Math.max(1.2, size * 0.08);
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.72)";
+    ctx.strokeText(text, size / 2, y, size);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(text, size / 2, y, size);
+  };
+
+  drawText(daysText, `800 ${numFont}px "Segoe UI", system-ui, sans-serif`, size * 0.34);
+  drawText("Days", `700 ${wordFont}px "Segoe UI", system-ui, sans-serif`, size * 0.79);
+
+  return ctx.getImageData(0, 0, size, size);
+}
+
+function updateToolbarIconAndHover(resp) {
+  if (!resp || !resp.state) return;
+  const now = nowSecs();
+  const st = resp.state;
+  const daysLeft = calcDaysLeft(st.exam_date);
+  const daysText = String(daysLeft);
+  const mealRem = Math.max(0, (st.meal_break?.active_until || 0) - now);
+  const alRem = Math.max(0, (st.locks?.al_focus_until || 0) - now);
+  const appRem = Math.max(0, (st.locks?.app_focus_until || 0) - now);
+  const activeMode = mealRem === 0 && (alRem > 0 || appRem > 0);
+
+  // 1. Update pinned toolbar icon with plain crisp "<N> Days" text (no box or curves)
+  const iconKey = `${daysText}|text-days`;
+  if (iconKey !== lastIconKey && typeof OffscreenCanvas !== "undefined") {
+    lastIconKey = iconKey;
+    try {
+      const img16 = renderDaysIconImageData(16, daysText, activeMode);
+      const img32 = renderDaysIconImageData(32, daysText, activeMode);
+      chrome.action.setIcon({ imageData: { 16: img16, 32: img32 } }).catch(() => {});
+    } catch (_) {}
+  }
+
+  // 2. Show A/L Study Mode, App Lock, or Meal Break countdown on hover
+  const lines = [`LockIn — ${daysLeft} day${daysLeft === 1 ? "" : "s"} left to A/Ls`];
+  if (mealRem > 0) {
+    lines.push(`Meal Break: ${fmtCountdown(mealRem)} left (All unlocked)`);
+  } else {
+    if (alRem > 0) lines.push(`A/L Study Mode: ${fmtCountdown(alRem)} left`);
+    else lines.push("A/L Study Mode: Inactive");
+    if (appRem > 0) lines.push(`App Focus Lock: ${fmtCountdown(appRem)} left`);
+  }
+  chrome.action.setTitle({ title: lines.join("\n") }).catch(() => {});
+}
+
+function nowSecs() {
+  return Math.floor(Date.now() / 1000);
+}
+
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizeDomain(raw) {
+  let s = (raw || "").trim().toLowerCase();
+  s = s.replace(/^https?:\/\//, "").split(/[/?#:]/)[0].replace(/^www\./, "").replace(/^\.+|\.+$/g, "");
+  if (!s || !s.includes(".") || s === "localhost" || s === "127.0.0.1") return null;
+  return s;
+}
+
+function domainMatches(hostname, blockedDomain) {
+  const h = (hostname || "").toLowerCase().replace(/^www\./, "");
+  const b = (blockedDomain || "").toLowerCase().replace(/^www\./, "");
+  return h === b || h.endsWith("." + b);
+}
+
+function matchAlKeywords(title, channel, description, keywords, whitelistedChannels) {
+  const chLower = (channel || "").toLowerCase();
+  for (const wc of whitelistedChannels || []) {
+    const clean = (wc || "").trim().toLowerCase();
+    if (clean && chLower.includes(clean)) {
+      return { matched: true, reason: `Whitelisted channel: ${wc}` };
+    }
+  }
+
+  const combined = `${title || ""} ${channel || ""} ${(description || "").slice(0, 400)}`.toLowerCase();
+  for (const kw of keywords || []) {
+    const clean = (kw || "").trim().toLowerCase();
+    if (!clean) continue;
+    const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(clean)}(?![a-z0-9])`, "i");
+    if (pattern.test(combined)) {
+      return { matched: true, reason: `Keyword: ${kw}` };
+    }
+  }
+
+  return { matched: false, reason: null };
+}
+
+async function getLocalFallback() {
+  const data = await chrome.storage.local.get(["fallbackState", "videoCache"]);
+  const fallback = data.fallbackState || {
+    strict_blocked_sites: [],
+    focus_blocked_sites: ["facebook.com", "instagram.com", "tiktok.com", "x.com", "reddit.com"],
+    al_study: {
+      enabled: true,
+      duration_minutes: 120,
+      block_shorts: true,
+      youtube_pause_gate: true,
+      keywords: ALFOCUS_DEFAULT_KEYWORDS,
+      whitelisted_channels: ALFOCUS_DEFAULT_CHANNELS,
+      use_gemini_api: false,
+      gemini_api_key: "",
+      gemini_model: "gemini-2.5-flash-lite"
+    },
+    locks: {
+      app_focus_until: 0,
+      app_focus_source: "",
+      al_focus_until: 0,
+      al_focus_source: ""
+    },
+    exam_date: "2027-08-01",
+    daily_activity: {}
+  };
+  return { fallback, videoCache: data.videoCache || {} };
+}
+
+async function saveLocalFallback(fallback) {
+  await chrome.storage.local.set({ fallbackState: fallback });
+}
+
+function buildSyntheticResp(st) {
+  const now = nowSecs();
+  const mealRem = Math.max(0, (st.meal_break?.active_until || 0) - now);
+  const mealActive = mealRem > 0;
+  let maxAppUntil = st.locks?.app_focus_until || 0;
+  for (const r of st.app_triggers || []) {
+    if (r.enabled !== false && (r.active_until || 0) > maxAppUntil) {
+      maxAppUntil = r.active_until;
+    }
+  }
+  const appRem = Math.max(0, maxAppUntil - now);
+  const alRem = Math.max(0, (st.locks?.al_focus_until || 0) - now);
+  const domainSet = new Set();
+  if (!mealActive) {
+    for (const s of st.strict_blocked_sites || []) {
+      if (s.locked_until > now) domainSet.add(s.domain);
+    }
+    let includeGlobal = alRem > 0;
+    for (const r of st.app_triggers || []) {
+      if (r.enabled === false || (r.active_until || 0) <= now) continue;
+      for (const d of r.blocked_sites || []) domainSet.add(d);
+      if (r.include_global_lists || (!(r.blocked_apps || []).length && !(r.blocked_sites || []).length)) {
+        includeGlobal = true;
+      }
+    }
+    if (includeGlobal) {
+      for (const d of st.focus_blocked_sites || []) {
+        if (alRem > 0 && (d === "youtube.com" || d === "youtu.be" || d === "m.youtube.com")) continue;
+        domainSet.add(d);
+      }
+    }
+  }
+  return {
+    now,
+    service_version: "local-fallback",
+    active_blocked_domains: Array.from(domainSet).sort(),
+    app_focus_active: appRem > 0,
+    app_focus_remaining_secs: appRem,
+    al_focus_active: alRem > 0,
+    al_focus_remaining_secs: alRem,
+    meal_break_active: mealActive,
+    meal_break_remaining_secs: mealRem,
+    state: st
+  };
+}
+
+async function notifyOpenTabsIfChanged(resp) {
+  const key = JSON.stringify(resp.active_blocked_domains || []);
+  if (key === lastDomainsKey) return;
+  lastDomainsKey = key;
+  try {
+    const tabs = await chrome.tabs.query({});
+    for (const t of tabs) {
+      if (t.id && t.url && /^https?:\/\//i.test(t.url)) {
+        chrome.tabs.sendMessage(t.id, { type: "RECHECK_SITE_BLOCK" }).catch(() => {});
+      }
+    }
+  } catch (_) {}
+}
+
+async function syncWithService(force = false) {
+  if (!force && cachedServiceResp && Date.now() - lastSyncMs < 1800) {
+    return cachedServiceResp;
+  }
+  lastSyncMs = Date.now();
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1800);
+    const res = await fetch(`${SERVICE_BASE}/api/heartbeat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    cachedServiceResp = data;
+    serviceConnected = true;
+
+    await saveLocalFallback(data.state);
+    if (Array.isArray(data.state?.custom_quotes)) {
+      chrome.storage.local.set({ customQuotes: data.state.custom_quotes }).catch(() => {});
+    }
+    await notifyOpenTabsIfChanged(data);
+    updateToolbarIconAndHover(data);
+    return data;
+  } catch (_) {
+    serviceConnected = false;
+    const { fallback } = await getLocalFallback();
+    const synthetic = buildSyntheticResp(fallback);
+    cachedServiceResp = synthetic;
+    await notifyOpenTabsIfChanged(synthetic);
+    updateToolbarIconAndHover(synthetic);
+    return synthetic;
+  }
+}
+
+function checkHostnameBlocked(hostname, resp) {
+  if (resp.meal_break_active || ((resp.state?.meal_break?.active_until || 0) > nowSecs())) {
+    return { blocked: false };
+  }
+  const domains = resp.active_blocked_domains || [];
+  const matched = domains.find(d => domainMatches(hostname, d));
+  if (!matched) return { blocked: false };
+
+  const strictItem = (resp.state?.strict_blocked_sites || []).find(
+    s => s.locked_until > resp.now && domainMatches(hostname, s.domain)
+  );
+  if (strictItem) {
+    return {
+      blocked: true,
+      reason: "strict_lock",
+      domain: strictItem.domain,
+      until: strictItem.locked_until
+    };
+  }
+
+  const focusUntil = Math.max(
+    resp.state?.locks?.app_focus_until || 0,
+    resp.state?.locks?.al_focus_until || 0
+  );
+  return {
+    blocked: true,
+    reason: resp.al_focus_active ? "al_focus" : "app_focus",
+    domain: matched,
+    until: focusUntil
+  };
+}
+
+async function classifyWithGemini(videoInfo, apiKey, model) {
+  if (!apiKey) return { isAl: false, reason: "No API key" };
+
+  const { videoCache } = await getLocalFallback();
+  if (videoInfo.videoId && videoCache[videoInfo.videoId]) {
+    return videoCache[videoInfo.videoId];
+  }
+
+  const chosenModel = model || "gemini-2.5-flash-lite";
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const prompt =
+    `You are a strict study filter for a Sri Lankan GCE A/L student taking Combined Maths, Physics, and ICT.\n` +
+    `Determine if this YouTube video is genuinely educational/exam-prep for A/L (Combined Maths, Physics, ICT, Programming/CS/Networking/Databases, or GCE A/L exam revision/past papers).\n` +
+    `Title: ${videoInfo.title || ""}\n` +
+    `Channel: ${videoInfo.channel || ""}\n` +
+    `Description snippet: ${(videoInfo.description || "").slice(0, 300)}\n` +
+    `Reply ONLY with YES or NO.`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { maxOutputTokens: 8, temperature: 0 }
+      }),
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!r.ok) return { isAl: false, reason: `Gemini HTTP ${r.status}` };
+    const j = await r.json();
+    const text = (j.candidates?.[0]?.content?.parts?.[0]?.text || "").trim().toUpperCase();
+    const result = {
+      isAl: text.startsWith("YES"),
+      reason: text.startsWith("YES") ? `Gemini (${chosenModel})` : "Gemini: Not A/L",
+      ts: nowSecs()
+    };
+
+    if (videoInfo.videoId) {
+      videoCache[videoInfo.videoId] = result;
+      const keys = Object.keys(videoCache);
+      if (keys.length > 300) {
+        keys.slice(0, keys.length - 250).forEach(k => delete videoCache[k]);
+      }
+      await chrome.storage.local.set({ videoCache });
+    }
+    return result;
+  } catch (e) {
+    return { isAl: false, reason: "Gemini timeout/error" };
+  }
+}
+
+async function triggerAlStudyLock(title, channel) {
+  try {
+    const res = await fetch(`${SERVICE_BASE}/api/trigger/al-study`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, channel })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      cachedServiceResp = data;
+      lastSyncMs = Date.now();
+      serviceConnected = true;
+      await saveLocalFallback(data.state);
+      await notifyOpenTabsIfChanged(data);
+      updateToolbarIconAndHover(data);
+      return data;
+    }
+  } catch (_) {
+    serviceConnected = false;
+  }
+
+  const { fallback } = await getLocalFallback();
+  const now = nowSecs();
+  const durSecs = Math.max(1, fallback.al_study?.duration_minutes || 120) * 60;
+  const target = now + durSecs;
+  if (target > (fallback.locks?.al_focus_until || 0)) {
+    fallback.locks = fallback.locks || {};
+    fallback.locks.al_focus_until = target;
+    fallback.locks.al_focus_source = `${title || "A/L Video"}${channel ? " (" + channel + ")" : ""}`.slice(0, 120);
+    await saveLocalFallback(fallback);
+  }
+  const synthetic = buildSyntheticResp(fallback);
+  cachedServiceResp = synthetic;
+  await notifyOpenTabsIfChanged(synthetic);
+  return synthetic;
+}
+
+async function handleCheckYouTubeVideo(msg) {
+  let resp = await syncWithService(true);
+  if (resp.meal_break_active || (resp.state?.meal_break?.active_until || 0) > nowSecs()) {
+    return { action: "ALLOW_NORMAL", alFocusActive: false };
+  }
+  const alCfg = resp.state?.al_study || {};
+  const enabled = alCfg.enabled !== false;
+
+  if (!enabled) {
+    return { action: "ALLOW_NORMAL", alFocusActive: false };
+  }
+
+  if (msg.isShort && resp.al_focus_active && alCfg.block_shorts !== false) {
+    return {
+      action: "BLOCK",
+      reason: "youtube_shorts",
+      until: resp.state.locks.al_focus_until,
+      remainingSecs: resp.al_focus_remaining_secs
+    };
+  }
+
+  const kwResult = matchAlKeywords(
+    msg.title,
+    msg.channel,
+    msg.description,
+    alCfg.keywords || ALFOCUS_DEFAULT_KEYWORDS,
+    alCfg.whitelisted_channels || ALFOCUS_DEFAULT_CHANNELS
+  );
+
+  if (kwResult.matched) {
+    resp = await triggerAlStudyLock(msg.title, msg.channel);
+    return {
+      action: "ALLOW_AL",
+      matchedBy: kwResult.reason,
+      alFocusActive: resp.al_focus_active,
+      until: resp.state.locks.al_focus_until,
+      remainingSecs: resp.al_focus_remaining_secs
+    };
+  }
+
+  if (alCfg.use_gemini_api && alCfg.gemini_api_key) {
+    const aiResult = await classifyWithGemini(msg, alCfg.gemini_api_key, alCfg.gemini_model);
+    if (aiResult.isAl) {
+      resp = await triggerAlStudyLock(msg.title, msg.channel);
+      return {
+        action: "ALLOW_AL",
+        matchedBy: aiResult.reason,
+        alFocusActive: resp.al_focus_active,
+        until: resp.state.locks.al_focus_until,
+        remainingSecs: resp.al_focus_remaining_secs
+      };
+    }
+  }
+
+  if (resp.al_focus_active) {
+    return {
+      action: "BLOCK",
+      reason: "youtube_non_al",
+      until: resp.state.locks.al_focus_until,
+      remainingSecs: resp.al_focus_remaining_secs
+    };
+  }
+
+  return { action: "ALLOW_NORMAL", alFocusActive: false };
+}
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  (async () => {
+    try {
+      if (msg.type === "CHECK_SITE_BLOCK") {
+        const resp = await syncWithService(false);
+        const fresh = buildSyntheticResp(resp.state);
+        sendResponse(checkHostnameBlocked(msg.hostname, fresh));
+      } else if (msg.type === "CHECK_YOUTUBE_VIDEO") {
+        const result = await handleCheckYouTubeVideo(msg);
+        sendResponse(result);
+      } else if (msg.type === "GET_YOUTUBE_BANNER_STATE") {
+        const resp = await syncWithService(false);
+        const now = nowSecs();
+        const until = resp.state?.locks?.al_focus_until || 0;
+        const rem = Math.max(0, until - now);
+        sendResponse({ alFocusActive: rem > 0, until, remainingSecs: rem });
+      } else if (msg.type === "GET_YOUTUBE_GATE_STATE") {
+        const resp = await syncWithService(false);
+        const now = nowSecs();
+        const mealActive = (resp.state?.meal_break?.active_until || 0) > now;
+        const until = resp.state?.locks?.al_focus_until || 0;
+        sendResponse({
+          pauseGateEnabled: !mealActive && resp.state?.al_study?.youtube_pause_gate !== false,
+          alFocusActive: !mealActive && until > now
+        });
+      } else if (msg.type === "MEAL_BREAK_START" || msg.type === "MEAL_BREAK_END") {
+        const endpoint = msg.type === "MEAL_BREAK_START" ? "/api/meal-break/start" : "/api/meal-break/end";
+        try {
+          const r = await fetch(`${SERVICE_BASE}${endpoint}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}"
+          });
+          const j = await r.json();
+          if (!r.ok) {
+            sendResponse({ ok: false, error: j.error || "Failed" });
+            return;
+          }
+          cachedServiceResp = j;
+          lastSyncMs = Date.now();
+          await saveLocalFallback(j.state);
+          await notifyOpenTabsIfChanged(j);
+          updateToolbarIconAndHover(j);
+          sendResponse({ ok: true, data: j });
+        } catch (e) {
+          sendResponse({ ok: false, error: "Desktop service offline" });
+        }
+      } else if (msg.type === "VIDEO_STUDY_PULSE") {
+        try {
+          const r = await fetch(`${SERVICE_BASE}/api/analytics/video-pulse`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: msg.title || "",
+              channel: msg.channel || "",
+              secs: msg.secs || 15
+            })
+          });
+          if (r.ok) {
+            const data = await r.json();
+            cachedServiceResp = data;
+            lastSyncMs = Date.now();
+            await saveLocalFallback(data.state);
+            updateToolbarIconAndHover(data);
+            sendResponse({ ok: true, until: data.state?.locks?.al_focus_until || 0 });
+            return;
+          }
+        } catch (_) {}
+        sendResponse({ ok: false });
+      } else if (msg.type === "RECORD_BLOCKED_ATTEMPT") {
+        fetch(`${SERVICE_BASE}/api/analytics/blocked-attempt`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        }).catch(() => {});
+        sendResponse({ ok: true });
+      } else if (msg.type === "GET_STATUS") {
+        const resp = await syncWithService(true);
+        sendResponse({ ok: true, connected: serviceConnected, data: resp });
+      } else if (msg.type === "ADD_STRICT_SITE") {
+        const domain = normalizeDomain(msg.domain);
+        const lock_hours = Math.max(1, Number(msg.lock_hours) || 72);
+        if (!domain) {
+          sendResponse({ ok: false, error: "Invalid domain" });
+          return;
+        }
+        try {
+          const r = await fetch(`${SERVICE_BASE}/api/strict-sites/add`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ domain, lock_hours })
+          });
+          const j = await r.json();
+          if (!r.ok) {
+            sendResponse({ ok: false, error: j.error || "Failed" });
+            return;
+          }
+          cachedServiceResp = j;
+          lastSyncMs = Date.now();
+          serviceConnected = true;
+          await saveLocalFallback(j.state);
+          await notifyOpenTabsIfChanged(j);
+          sendResponse({ ok: true, connected: true, data: j });
+        } catch (_) {
+          const { fallback } = await getLocalFallback();
+          const now = nowSecs();
+          const until = now + lock_hours * 3600;
+          fallback.strict_blocked_sites = fallback.strict_blocked_sites || [];
+          const ex = fallback.strict_blocked_sites.find(s => s.domain === domain);
+          if (ex) ex.locked_until = Math.max(ex.locked_until, until);
+          else fallback.strict_blocked_sites.push({ domain, added_at: now, locked_until: until });
+          await saveLocalFallback(fallback);
+          const synthetic = buildSyntheticResp(fallback);
+          cachedServiceResp = synthetic;
+          await notifyOpenTabsIfChanged(synthetic);
+          sendResponse({ ok: true, connected: false, data: synthetic });
+        }
+      } else {
+        sendResponse({ ok: false, error: "Unknown message" });
+      }
+    } catch (e) {
+      sendResponse({ ok: false, error: String(e) });
+    }
+  })();
+  return true;
+});
+
+chrome.alarms.create(SYNC_ALARM, { periodInMinutes: 0.15 });
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name === SYNC_ALARM) {
+    syncWithService(true);
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => syncWithService(true));
+chrome.runtime.onStartup.addListener(() => syncWithService(true));
+
+syncWithService(true);
