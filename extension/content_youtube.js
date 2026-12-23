@@ -53,13 +53,23 @@
     return { isVideo: true, isShort, videoId, url, title, channel, description };
   }
 
+  let lastVideoTime = -1;
+
   function startAlVideoPulse(title, channel) {
     activeAlVideo = { title, channel };
     if (pulseTimer) return;
+    const initVid = document.querySelector("video");
+    lastVideoTime = initVid ? initVid.currentTime : -1;
+
     pulseTimer = setInterval(async () => {
       if (!activeAlVideo) return;
       const vid = document.querySelector("video");
-      const isPlaying = vid ? (!vid.paused && !vid.ended) : true;
+      if (!vid) return;
+      const curTime = vid.currentTime || 0;
+      const advancing = curTime > lastVideoTime + 0.5;
+      lastVideoTime = curTime;
+      // Count ONLY when the video element is genuinely playing, unpaused, ready, and advancing
+      const isPlaying = !vid.paused && !vid.ended && vid.readyState >= 2 && advancing;
       if (!document.hidden && isPlaying) {
         try {
           await chrome.runtime.sendMessage({

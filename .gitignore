@@ -4,6 +4,17 @@
 **/target/
 **/*.pdb
 
+# Android Gradle build & local SDK artifacts
+lockin-android/.gradle/
+lockin-android/.kotlin/
+lockin-android/build/
+lockin-android/app/build/
+lockin-android/local.properties
+
+# Large release binaries (published via GitHub Releases)
+dist/*.apk
+dist/LockIn-Setup-v*.exe
+
 # Local runtime state & secrets
 alfocus_state.json
 state.json

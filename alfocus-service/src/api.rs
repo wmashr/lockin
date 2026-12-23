@@ -1,15 +1,19 @@
 use crate::hosts;
 use crate::procwatch::{self, DesktopWindowInfo};
 use crate::state::{
-    matches_app_rule, save_state, AppState, ClockGuard, DEFAULT_LOCK_DAYS, SERVICE_PORT,
+    matches_app_rule, save_state, AppState, ClockGuard, DailyActivity, DEFAULT_LOCK_DAYS,
+    SERVICE_PORT,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+pub const DISCOVERY_PORT: u16 = 47832;
 
 const DASHBOARD_HTML: &str = include_str!("dashboard.html");
 const ALPINE_JS: &str = include_str!("vendor/alpine.min.js");
@@ -25,6 +29,10 @@ pub struct SharedContext {
     pub hosts_warning: Mutex<Option<String>>,
     pub desktop_windows: Mutex<Vec<DesktopWindowInfo>>,
     pub installed_apps: Mutex<Vec<String>>,
+    pub last_overlay_heartbeat: AtomicU64,
+    pub last_desktop_idle_secs: AtomicU64,
+    pub foreground_window: Mutex<Option<DesktopWindowInfo>>,
+    pub last_companion: Mutex<Option<(String, u64)>>,
 }
 
 impl SharedContext {
@@ -49,6 +57,9 @@ impl SharedContext {
 struct StateResponse {
     now: u64,
     service_version: &'static str,
+    lan_ip: String,
+    companion_device: Option<String>,
+    companion_last_seen: u64,
     hosts_warning: Option<String>,
     active_blocked_domains: Vec<String>,
     app_focus_active: bool,
@@ -115,6 +126,18 @@ struct DesktopSnapshotReq {
     windows: Vec<DesktopWindowInfo>,
     #[serde(default)]
     installed_apps: Vec<String>,
+    #[serde(default)]
+    idle_secs: u64,
+    #[serde(default)]
+    foreground: Option<DesktopWindowInfo>,
+}
+
+#[derive(Deserialize)]
+struct PaperStudyReq {
+    subject: String,
+    secs: u64,
+    #[serde(default)]
+    note: String,
 }
 
 #[derive(Deserialize)]
@@ -122,6 +145,27 @@ struct VideoPulseReq {
     title: Option<String>,
     channel: Option<String>,
     secs: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct DeductModeReq {
+    deduct_distraction_time: bool,
+}
+
+#[derive(Deserialize)]
+struct CompanionSyncReq {
+    #[serde(default)]
+    device_name: String,
+    #[serde(default)]
+    trigger_al_minutes: Option<u64>,
+    #[serde(default)]
+    trigger_source: Option<String>,
+    #[serde(default)]
+    blocked_attempts_delta: Option<u64>,
+    #[serde(default)]
+    daily_activity: BTreeMap<String, DailyActivity>,
+    #[serde(default)]
+    deduct_distraction_time: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -138,15 +182,21 @@ struct UpdateAlConfigReq {
 }
 
 pub fn run_http_server(ctx: Arc<SharedContext>, stop_flag: Arc<AtomicBool>) {
-    let addr = format!("127.0.0.1:{}", SERVICE_PORT);
+    // Launch UDP LAN Auto-Discovery responder & beacon for LockIn Android companion devices
+    let disc_ctx = Arc::clone(&ctx);
+    let disc_stop = Arc::clone(&stop_flag);
+    let _disc_thread = std::thread::spawn(move || run_lan_discovery(disc_ctx, disc_stop));
+
+    let lan_addr = format!("0.0.0.0:{}", SERVICE_PORT);
+    let local_addr = format!("127.0.0.1:{}", SERVICE_PORT);
     let listener = loop {
         if stop_flag.load(Ordering::SeqCst) {
             return;
         }
-        match TcpListener::bind(&addr) {
+        match TcpListener::bind(&lan_addr).or_else(|_| TcpListener::bind(&local_addr)) {
             Ok(l) => break l,
             Err(e) => {
-                eprintln!("Failed to bind HTTP server on {}: {}", addr, e);
+                eprintln!("Failed to bind HTTP server on {}: {}", lan_addr, e);
                 std::thread::sleep(Duration::from_millis(500));
             }
         }
@@ -166,6 +216,77 @@ pub fn run_http_server(ctx: Arc<SharedContext>, stop_flag: Arc<AtomicBool>) {
                 std::thread::sleep(Duration::from_millis(200));
             }
         }
+    }
+}
+
+fn detect_primary_lan_ip() -> String {
+    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+        if sock.connect("8.8.8.8:80").is_ok() {
+            if let Ok(addr) = sock.local_addr() {
+                let ip = addr.ip().to_string();
+                if !ip.starts_with("127.") && ip != "0.0.0.0" {
+                    return ip;
+                }
+            }
+        }
+    }
+    "127.0.0.1".to_string()
+}
+
+fn machine_hostname() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "LockIn-Windows".to_string())
+}
+
+fn build_discovery_payload(ctx: &SharedContext) -> Vec<u8> {
+    let now = ctx.clock.now();
+    let (al_active, app_active, meal_active) = if let Ok(g) = ctx.state.lock() {
+        (
+            g.is_al_focus_active(now),
+            g.is_app_focus_active(now),
+            g.is_meal_break_active(now),
+        )
+    } else {
+        (false, false, false)
+    };
+    let payload = serde_json::json!({
+        "service": "LockIn",
+        "version": "1.8.0",
+        "hostname": machine_hostname(),
+        "port": SERVICE_PORT,
+        "al_focus_active": al_active,
+        "app_focus_active": app_active,
+        "focus_active": (al_active || app_active) && !meal_active,
+        "meal_break_active": meal_active
+    });
+    payload.to_string().into_bytes()
+}
+
+fn run_lan_discovery(ctx: Arc<SharedContext>, stop_flag: Arc<AtomicBool>) {
+    let Ok(socket) = UdpSocket::bind(("0.0.0.0", DISCOVERY_PORT)) else {
+        return;
+    };
+    let _ = socket.set_broadcast(true);
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(500)));
+
+    let mut buf = [0u8; 512];
+    let mut ticks: u64 = 0;
+
+    while !stop_flag.load(Ordering::SeqCst) {
+        if let Ok((n, src)) = socket.recv_from(&mut buf) {
+            let msg = String::from_utf8_lossy(&buf[..n]);
+            if msg.contains("LOCKIN_DISCOVER") {
+                let reply = build_discovery_payload(&ctx);
+                let _ = socket.send_to(&reply, src);
+            }
+        }
+        // Periodic LAN beacon every ~5 seconds so Android tablet auto-detects Windows PC
+        if ticks % 10 == 0 {
+            let beacon = build_discovery_payload(&ctx);
+            let _ = socket.send_to(&beacon, ("255.255.255.255", DISCOVERY_PORT));
+        }
+        ticks = ticks.wrapping_add(1);
     }
 }
 
@@ -248,7 +369,114 @@ fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
             send_response(&mut stream, 200, "application/javascript; charset=utf-8", QUOTES_JS);
         }
         ("GET", "/api/health") => {
-            send_json(&mut stream, 200, &serde_json::json!({ "ok": true, "service": "ALFocus" }));
+            send_json(&mut stream, 200, &serde_json::json!({
+                "ok": true,
+                "service": "ALFocus",
+                "name": "LockIn",
+                "version": "1.8.0",
+                "hostname": machine_hostname(),
+                "port": SERVICE_PORT
+            }));
+        }
+        ("GET", "/api/companion/info") => {
+            let now = ctx.clock.now();
+            let guard = ctx.state.lock().unwrap();
+            send_json(&mut stream, 200, &serde_json::json!({
+                "service": "LockIn",
+                "version": "1.8.0",
+                "hostname": machine_hostname(),
+                "port": SERVICE_PORT,
+                "now": now,
+                "focus_active": guard.is_any_focus_active(now) && !guard.is_meal_break_active(now),
+                "al_focus_active": guard.is_al_focus_active(now),
+                "app_focus_active": guard.is_app_focus_active(now),
+                "meal_break_active": guard.is_meal_break_active(now)
+            }));
+        }
+        ("POST", "/api/companion/sync") => {
+            let req = serde_json::from_str::<CompanionSyncReq>(&body_str).unwrap_or(CompanionSyncReq {
+                device_name: String::new(),
+                trigger_al_minutes: None,
+                trigger_source: None,
+                blocked_attempts_delta: None,
+                daily_activity: BTreeMap::new(),
+                deduct_distraction_time: None,
+            });
+            let now = ctx.clock.now();
+            if let Ok(mut comp) = ctx.last_companion.lock() {
+                let dev = if req.device_name.trim().is_empty() {
+                    "Android Device".to_string()
+                } else {
+                    req.device_name.trim().to_string()
+                };
+                *comp = Some((dev, now));
+            }
+            let mut guard = ctx.state.lock().unwrap();
+            let mut dirty = false;
+
+            if !req.daily_activity.is_empty() && guard.merge_companion_activity(&req.daily_activity) {
+                dirty = true;
+            }
+            if let Some(d) = req.deduct_distraction_time {
+                if guard.deduct_distraction_time != d {
+                    guard.deduct_distraction_time = d;
+                    dirty = true;
+                }
+            }
+
+            if let Some(mins) = req.trigger_al_minutes {
+                if mins > 0 {
+                    let src = req.trigger_source.unwrap_or_else(|| {
+                        if req.device_name.is_empty() {
+                            "Android Tablet Focus".to_string()
+                        } else {
+                            format!("{} Focus", req.device_name)
+                        }
+                    });
+                    let target = now.saturating_add(mins.clamp(1, 24 * 60) * 60);
+                    if target > guard.locks.al_focus_until {
+                        guard.locks.al_focus_until = target;
+                        guard.locks.al_focus_source = src.chars().take(120).collect();
+                        dirty = true;
+                    }
+                }
+            }
+            if let Some(delta) = req.blocked_attempts_delta {
+                for _ in 0..delta.min(50) {
+                    guard.record_blocked_attempt();
+                    dirty = true;
+                }
+            }
+            if dirty {
+                save_state(&ctx.state_path, &mut guard, now);
+                ctx.sync_hosts_locked(&guard, now);
+            }
+
+            let base = build_state_response(&guard, ctx, now);
+            let active_apps = guard.active_blocked_app_targets(now);
+            let active_triggers: Vec<String> = guard
+                .app_triggers
+                .iter()
+                .filter(|t| t.enabled && t.active_until > now)
+                .map(|t| t.process_name.clone())
+                .collect();
+
+            send_json(&mut stream, 200, &serde_json::json!({
+                "hostname": machine_hostname(),
+                "now": base.now,
+                "service_version": base.service_version,
+                "active_blocked_domains": base.active_blocked_domains,
+                "active_blocked_apps": active_apps,
+                "active_trigger_apps": active_triggers,
+                "app_focus_active": base.app_focus_active,
+                "app_focus_remaining_secs": base.app_focus_remaining_secs,
+                "al_focus_active": base.al_focus_active,
+                "al_focus_remaining_secs": base.al_focus_remaining_secs,
+                "meal_break_active": base.meal_break_active,
+                "meal_break_remaining_secs": base.meal_break_remaining_secs,
+                "meal_breaks_left_today": base.meal_breaks_left_today,
+                "state": base.state
+            }));
         }
         ("GET", "/api/state") => {
             let now = ctx.clock.now();
@@ -302,8 +530,14 @@ fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
                 DesktopSnapshotReq {
                     windows: Vec::new(),
                     installed_apps: Vec::new(),
+                    idle_secs: 999,
+                    foreground: None,
                 },
             );
+            ctx.last_desktop_idle_secs.store(req.idle_secs, Ordering::SeqCst);
+            if let Ok(mut fg) = ctx.foreground_window.lock() {
+                *fg = req.foreground;
+            }
             if let Ok(mut g) = ctx.desktop_windows.lock() {
                 *g = req.windows.clone();
             }
@@ -314,6 +548,7 @@ fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
             }
 
             let now = ctx.clock.now();
+            ctx.last_overlay_heartbeat.store(now, Ordering::SeqCst);
             let mut guard = ctx.state.lock().unwrap();
             let triggers = guard.app_triggers.clone();
             let mut changed = false;
@@ -351,6 +586,7 @@ fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
         }
         ("POST", "/api/heartbeat") => {
             let now = ctx.clock.now();
+            ctx.last_overlay_heartbeat.store(now, Ordering::SeqCst);
             let mut guard = ctx.state.lock().unwrap();
             guard.locks.last_extension_heartbeat = now;
             let resp = build_state_response(&guard, ctx, now);
@@ -629,6 +865,32 @@ fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
             save_state(&ctx.state_path, &mut guard, now);
             send_json(&mut stream, 200, &serde_json::json!({ "ok": true }));
         }
+        ("POST", "/api/analytics/paper-study") => {
+            match serde_json::from_str::<PaperStudyReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    guard.record_paper_study(&req.subject, req.secs, &req.note);
+                    save_state(&ctx.state_path, &mut guard, now);
+                    let resp = build_state_response(&guard, ctx, now);
+                    send_json(&mut stream, 200, &resp);
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/analytics/deduct-mode") => {
+            match serde_json::from_str::<DeductModeReq>(&body_str) {
+                Ok(req) => {
+                    let now = ctx.clock.now();
+                    let mut guard = ctx.state.lock().unwrap();
+                    guard.deduct_distraction_time = req.deduct_distraction_time;
+                    save_state(&ctx.state_path, &mut guard, now);
+                    let resp = build_state_response(&guard, ctx, now);
+                    send_json(&mut stream, 200, &resp);
+                }
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
         ("POST", "/api/al-config/reset-defaults") => {
             let now = ctx.clock.now();
             let mut guard = ctx.state.lock().unwrap();
@@ -697,6 +959,7 @@ fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
         }
         ("POST", "/api/meal-break/start") => {
             let now = ctx.clock.now();
+            ctx.last_overlay_heartbeat.store(now, Ordering::SeqCst);
             let mut guard = ctx.state.lock().unwrap();
             match guard.start_meal_break(now) {
                 Ok(_) => {
@@ -710,6 +973,7 @@ fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
         }
         ("POST", "/api/meal-break/end") => {
             let now = ctx.clock.now();
+            ctx.last_overlay_heartbeat.store(now, Ordering::SeqCst);
             let mut guard = ctx.state.lock().unwrap();
             guard.end_meal_break_early();
             save_state(&ctx.state_path, &mut guard, now);
@@ -723,6 +987,7 @@ fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
                 channel: None,
             });
             let now = ctx.clock.now();
+            ctx.last_overlay_heartbeat.store(now, Ordering::SeqCst);
             let mut guard = ctx.state.lock().unwrap();
             let src = match (req.title, req.channel) {
                 (Some(t), Some(c)) if !c.is_empty() => format!("{} ({})", t, c),
@@ -749,9 +1014,19 @@ fn build_state_response(state: &AppState, ctx: &SharedContext, now: u64) -> Stat
     let al_rem = state.locks.al_focus_until.saturating_sub(now);
     let meal_rem = state.meal_break.active_until.saturating_sub(now);
     let warning = ctx.hosts_warning.lock().ok().and_then(|g| g.clone());
+    let (comp_dev, comp_seen) = ctx
+        .last_companion
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .map(|(d, t)| (Some(d), t))
+        .unwrap_or((None, 0));
     StateResponse {
         now,
-        service_version: "1.7.0",
+        service_version: "1.8.2",
+        lan_ip: detect_primary_lan_ip(),
+        companion_device: comp_dev,
+        companion_last_seen: comp_seen,
         hosts_warning: warning,
         active_blocked_domains: state.active_blocked_domains(now),
         app_focus_active: app_rem > 0,

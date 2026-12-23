@@ -652,7 +652,7 @@
         <!-- A/L Session Blocked Apps (Searchable App Picker!) -->
         <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
           <h2 class="text-base font-bold text-ink">A/L Session Blocked Apps</h2>
-          <p class="text-xs text-muted mt-0.5 mb-4">Blurred in-place during A/L Study Mode. 1-hour cooldown to remove.</p>
+          <p class="text-xs text-muted mt-0.5 mb-4">Blurred in-place during A/L Study Mode. 5-minute cooldown to remove.</p>
 
           <div class="relative mb-4" @click.outside="focusAppDropOpen = false">
             <div class="flex items-center gap-2">
@@ -698,7 +698,7 @@
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <template x-if="!pendingAppUntil(app)">
-                    <button @click="reqRemoveApp(app)" class="px-3 py-1 rounded-full border border-amber-400/60 text-amber-500 hover:bg-butter text-[11px] font-bold transition">Remove (1h)</button>
+                    <button @click="reqRemoveApp(app)" class="px-3 py-1 rounded-full border border-amber-400/60 text-amber-500 hover:bg-butter text-[11px] font-bold transition">Remove (5m)</button>
                   </template>
                   <template x-if="pendingAppUntil(app) > now">
                     <button @click="cancelRemoveApp(app)" class="px-3 py-1 rounded-full bg-card bdr text-ink text-[11px] font-bold hover:opacity-85">Cancel</button>
@@ -808,10 +808,16 @@
             <h2 class="text-lg font-bold text-ink">2nd Shy Progress</h2>
             <p class="text-xs font-semibold text-muted mt-0.5" x-text="'Daily streak: ' + streakDays + ' day' + (streakDays === 1 ? '' : 's')"></p>
           </div>
-          <div class="flex items-center gap-2">
-            <span class="text-xs font-semibold text-muted">Exam date</span>
-            <input type="date" x-model="examDateDraft" class="bg-shell rounded-xl px-3 py-1.5 text-xs font-bold text-ink bdr outline-none">
-            <button @click="saveExamDate()" class="px-3.5 py-1.5 rounded-full bg-ink text-ink-inv text-xs font-bold hover:opacity-90 transition">Save</button>
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-shell bdr text-xs font-bold text-ink cursor-pointer">
+              <input type="checkbox" :checked="state.deduct_distraction_time" @change="toggleDeductMode($event.target.checked)" class="w-3.5 h-3.5 accent-rose-500">
+              <span>Deduct Distractions</span>
+            </label>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold text-muted">Exam date</span>
+              <input type="date" x-model="examDateDraft" class="bg-shell rounded-xl px-3 py-1.5 text-xs font-bold text-ink bdr outline-none">
+              <button @click="saveExamDate()" class="px-3.5 py-1.5 rounded-full bg-ink text-ink-inv text-xs font-bold hover:opacity-90 transition">Save</button>
+            </div>
           </div>
         </div>
 
@@ -821,8 +827,10 @@
             <div class="text-2xl font-extrabold text-ink mt-1 tabular" x-text="examDaysLeft + 'd'"></div>
           </div>
           <div class="bg-butter bdr rounded-[22px] p-4">
-            <div class="text-[11px] font-bold uppercase tracking-wider text-ink/65">Today</div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-ink/65">Real Work Today</div>
             <div class="text-2xl font-extrabold text-ink mt-1 tabular" x-text="fmtHm(todaySecs)"></div>
+            <div x-show="(todayEntry.distraction_secs || 0) > 0" class="text-[10px] font-bold text-rose-600 mt-0.5 tabular"
+                 x-text="(state.deduct_distraction_time ? '−' : '') + fmtHm(todayEntry.distraction_secs || 0) + ' distraction'"></div>
           </div>
           <div class="bg-blush bdr rounded-[22px] p-4">
             <div class="text-[11px] font-bold uppercase tracking-wider text-ink/65">7-Day Total</div>
@@ -835,20 +843,75 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <!-- 14-Day Bar Chart -->
-        <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
-          <div class="flex items-center justify-between mb-4">
-            <h3 class="text-base font-bold text-ink">Last 14 Days (Hours)</h3>
-            <span class="text-[11px] font-semibold text-muted">Hover bar for hours</span>
+      <!-- 14-Day Real Working Time Smooth Line Graph -->
+      <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div>
+            <h3 class="text-base font-bold text-ink">Real Working Time Trend (14 Days)</h3>
+            <p class="text-[11px] font-semibold text-muted" x-text="'Verified active PDF/app scrolling + YouTube playing + Paper work · Peak: ' + lineChart14.maxLabel"></p>
           </div>
-          <div class="h-[156px] flex items-end gap-1.5 pt-4">
-            <template x-for="bar in bars14" :key="bar.key">
-              <div class="flex-1 h-full flex flex-col items-center justify-end gap-1.5 group" :title="bar.key + ': ' + bar.hrs.toFixed(1) + 'h'">
-                <div class="w-full max-w-[20px] rounded-full transition-all duration-300"
-                     :style="'height:' + bar.pct + '%;background:' + (bar.isToday ? 'var(--ink)' : 'var(--bar-muted)')"></div>
-                <span class="text-[10px] font-semibold text-muted tabular" x-text="bar.day"></span>
-              </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <template x-for="s in [{id:'total',lbl:'Total',dot:'#ff5212'},{id:'screen',lbl:'Active Screen',dot:'#10b981'},{id:'video',lbl:'YT Playing',dot:'#6366f1'},{id:'paper',lbl:'Paper Work',dot:'#f59e0b'}]" :key="s.id">
+              <button @click="lineSeries = s.id"
+                      :class="lineSeries === s.id ? 'bg-ink text-ink-inv' : 'bg-shell text-ink'"
+                      class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bdr transition">
+                <span class="w-2 h-2 rounded-full" :style="'background:' + s.dot"></span>
+                <span x-text="s.lbl"></span>
+              </button>
+            </template>
+          </div>
+        </div>
+        <div class="w-full h-[185px] relative">
+          <svg viewBox="0 0 700 170" preserveAspectRatio="none" class="w-full h-[148px] overflow-visible">
+            <defs>
+              <linearGradient id="lockinLineGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" :stop-color="lineChart14.color" stop-opacity="0.28"/>
+                <stop offset="100%" :stop-color="lineChart14.color" stop-opacity="0.02"/>
+              </linearGradient>
+            </defs>
+            <line x1="0" y1="15" x2="700" y2="15" stroke="var(--border)" stroke-dasharray="5 5"/>
+            <line x1="0" y1="85" x2="700" y2="85" stroke="var(--border)" stroke-dasharray="5 5"/>
+            <line x1="0" y1="155" x2="700" y2="155" stroke="var(--border)" stroke-dasharray="5 5"/>
+            <path :d="lineChart14.areaPath" fill="url(#lockinLineGrad)"></path>
+            <path :d="lineChart14.linePath" fill="none" :stroke="lineChart14.color" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"></path>
+            <template x-for="pt in lineChart14.points" :key="'lpt-' + pt.key">
+              <circle :cx="pt.x" :cy="pt.y" :r="pt.isToday ? 5.5 : 4" fill="var(--card)" :stroke="lineChart14.color" stroke-width="2.6">
+                <title x-text="pt.tooltip"></title>
+              </circle>
+            </template>
+          </svg>
+          <div class="flex justify-between px-1 mt-1">
+            <template x-for="pt in lineChart14.points" :key="'lx-' + pt.key">
+              <span class="text-[10px] font-semibold tabular" :class="pt.isToday ? 'text-ink font-extrabold' : 'text-muted'" x-text="pt.day"></span>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- Paper Work / Desk Study Quick Logger -->
+        <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+          <div class="flex items-center justify-between mb-1">
+            <h3 class="text-base font-bold text-ink">Paper Work / Desk Study</h3>
+            <span class="px-2.5 py-1 rounded-full bg-butter text-[11px] font-bold text-ink tabular"
+                  x-text="'Today: ' + fmtHm(todayEntry.paper_secs || 0)"></span>
+          </div>
+          <p class="text-xs text-muted mb-4">Log real pen-and-paper past paper sessions done without using your laptop.</p>
+          <div class="flex flex-wrap gap-2 mb-3">
+            <select x-model="paperForm.subject" class="bg-shell rounded-xl px-3 py-2 text-xs font-bold text-ink bdr outline-none">
+              <option value="combined_maths">Combined Maths</option>
+              <option value="physics">Physics</option>
+              <option value="ict">ICT</option>
+              <option value="general_al">General A/L</option>
+            </select>
+            <input type="text" x-model="paperForm.note" placeholder="e.g. 2023 Physics Essay Q1-Q3"
+                   class="flex-1 min-w-[160px] bg-shell rounded-xl px-3 py-2 text-xs text-ink placeholder:text-muted bdr outline-none">
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <template x-for="m in [30, 60, 90, 120, 180]" :key="'pm-' + m">
+              <button @click="logPaperStudy(m)"
+                      class="px-3 py-1.5 rounded-full bg-shell hover:bg-butter text-xs font-bold text-ink bdr transition"
+                      x-text="'+' + (m >= 60 ? (m/60) + 'h' : m + 'm')"></button>
             </template>
           </div>
         </div>
@@ -990,6 +1053,30 @@
       </div>
 
       <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-lg font-bold text-ink">Phone &amp; Tablet Companion Sync</h2>
+            <p class="text-xs text-muted mt-0.5">Live connection between Windows LockIn and your Android Phone / Tablet.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span :class="companionConnected ? 'bg-mint text-ink' : 'bg-shell text-muted'"
+                  class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bdr">
+              <span :class="companionConnected ? 'bg-emerald-500' : 'bg-amber-400'" class="w-2 h-2 rounded-full"></span>
+              <span x-text="companionStatusLabel"></span>
+            </span>
+            <button @click="copyLanAddress()" class="px-3 py-1 rounded-full bg-ink text-ink-inv text-xs font-bold tabular hover:opacity-90 transition"
+                    x-text="lanIp ? (lanIp + ':47831 · Copy') : 'Detecting IP...'"></button>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-mint/70 p-4 bdr text-xs text-ink space-y-1.5">
+          <div class="font-extrabold">How Phone / Tablet Sync &amp; Flip Paper Work:</div>
+          <div><strong>1. Same Wi-Fi:</strong> Connect your Windows PC and Phone/Tablet to the same Wi-Fi (or hotspot).</div>
+          <div><strong>2. Connect Once:</strong> Open LockIn Android → <em>Sync</em> → tap <strong>Auto-Find PC</strong> (or paste <code class="bg-card px-1.5 py-0.5 rounded font-bold" x-text="(lanIp || '192.168.1.x') + ':47831'"></code>).</div>
+          <div><strong>3. Auto-Sync Both Ways:</strong> Active PC locks &amp; scripts block apps on your phone/tablet automatically; your 14-day Line Graph, active PDF/YouTube time, and Variable Flip Paper sessions (unflip adds unflipped time + 5 min penalty) sync straight back here.</div>
+        </div>
+      </div>
+
+      <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
           <h2 class="text-lg font-bold text-ink">Custom Motivation Quotes</h2>
           <span class="px-2.5 py-1 rounded-full bg-shell text-[11px] font-bold text-muted bdr"
@@ -1074,6 +1161,11 @@ function alFocusApp() {
     aiTone: 'singlish',
     aiLoading: false,
     aiOutput: 'Click "Analyze My Work" to evaluate today\'s and this week\'s tracked study activity using Gemini.',
+    lineSeries: 'total',
+    paperForm: { subject: 'physics', note: '' },
+    lanIp: '',
+    companionDevice: '',
+    companionLastSeen: 0,
     quotesText: '',
     quotePrompt: 'Short, direct self-discipline study focus reminders (no emojis)',
     quoteGenCount: 25,
@@ -1200,6 +1292,9 @@ function alFocusApp() {
       this.online = true;
       this.serverOffsetSecs = data.now - Math.floor(Date.now() / 1000);
       this.now = data.now;
+      this.lanIp = data.lan_ip || this.lanIp;
+      this.companionDevice = data.companion_device || this.companionDevice;
+      this.companionLastSeen = data.companion_last_seen || this.companionLastSeen;
       this.mealBreaksLeft = data.meal_breaks_left_today ?? 3;
       this.state = data.state;
       if (fillSettings) {
@@ -1282,7 +1377,9 @@ function alFocusApp() {
       return out;
     },
     daySecs(d) {
-      return d ? Math.max(d.focus_secs || 0, (d.al_video_secs || 0) + (d.study_app_secs || 0)) : 0;
+      if (!d) return 0;
+      const gross = (d.study_app_secs || 0) + (d.al_video_secs || 0) + (d.paper_secs || 0);
+      return this.state.deduct_distraction_time ? Math.max(0, gross - (d.distraction_secs || 0)) : gross;
     },
     fmtDur(s) {
       s = Math.max(0, Math.floor(s || 0));
@@ -1304,6 +1401,22 @@ function alFocusApp() {
     },
     get connectionLabel() {
       return this.connectionState === 'ok' ? 'Connected' : this.connectionState === 'service' ? 'Service Running' : 'Offline';
+    },
+    get companionConnected() {
+      return this.companionLastSeen > 0 && (this.now - this.companionLastSeen) <= 30;
+    },
+    get companionStatusLabel() {
+      if (this.companionConnected) {
+        const ago = Math.max(0, this.now - this.companionLastSeen);
+        return `Connected · ${this.companionDevice || 'Phone'} (${ago}s ago)`;
+      }
+      if (this.companionDevice) return `Last seen: ${this.companionDevice}`;
+      return 'Waiting for Phone / Tablet';
+    },
+    async copyLanAddress() {
+      const addr = `${this.lanIp || '192.168.1.2'}:47831`;
+      try { await navigator.clipboard.writeText(addr); this.showToast(`Copied ${addr}`); }
+      catch (_) { this.showToast(addr); }
     },
     get alFocusRem() {
       return Math.max(0, (this.state.locks?.al_focus_until || 0) - this.now);
@@ -1373,6 +1486,35 @@ function alFocusApp() {
       }
       if (apps.size > 0) return 'Blurred now: ' + Array.from(apps).join(', ');
       return `${(this.state.focus_blocked_apps || []).length} apps & ${(this.state.focus_blocked_sites || []).length} sites ready`;
+    },
+    get lineChart14() {
+      const daily = this.state.daily_activity || {};
+      const keys = this.lastKeys(14);
+      const colorMap = { total: '#ff5212', screen: '#10b981', video: '#6366f1', paper: '#f59e0b' };
+      const color = colorMap[this.lineSeries] || '#ff5212';
+      const vals = keys.map(k => {
+        const d = daily[k] || {};
+        if (this.lineSeries === 'screen') return d.study_app_secs || 0;
+        if (this.lineSeries === 'video') return d.al_video_secs || 0;
+        if (this.lineSeries === 'paper') return d.paper_secs || 0;
+        return this.daySecs(d);
+      });
+      const maxSecs = Math.max(3600, ...vals);
+      const points = keys.map((k, i) => {
+        const d = daily[k] || {};
+        const x = Math.round((i / 13) * 680 + 10);
+        const y = Math.round(155 - ((vals[i] / maxSecs) * 140));
+        const tooltip = `${k} — Total: ${this.fmtHm(this.daySecs(d))} (Screen: ${this.fmtHm(d.study_app_secs || 0)}, YT: ${this.fmtHm(d.al_video_secs || 0)}, Paper: ${this.fmtHm(d.paper_secs || 0)})`;
+        return { key: k, day: k.slice(8), x, y, tooltip, isToday: i === 13 };
+      });
+      let linePath = `M ${points[0].x} ${points[0].y}`;
+      for (let i = 0; i < points.length - 1; i++) {
+        const p0 = points[i], p1 = points[i + 1];
+        const cx = ((p0.x + p1.x) / 2).toFixed(1);
+        linePath += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
+      }
+      const areaPath = `${linePath} L ${points[points.length - 1].x} 155 L ${points[0].x} 155 Z`;
+      return { points, linePath, areaPath, color, maxLabel: (maxSecs / 3600).toFixed(1) + 'h' };
     },
     get bars14() {
       const daily = this.state.daily_activity || {};
@@ -1521,8 +1663,25 @@ function alFocusApp() {
       } catch (e) { this.showToast(e.message, true); }
     },
     async reqRemoveApp(name) {
-      try { this.applyData(await this.api('/api/focus-apps/request-remove', { process_name: name })); this.showToast('1-hour removal countdown started.'); }
+      try { this.applyData(await this.api('/api/focus-apps/request-remove', { process_name: name })); this.showToast('5-minute removal countdown started.'); }
       catch (e) { this.showToast(e.message, true); }
+    },
+    async logPaperStudy(mins) {
+      try {
+        this.applyData(await this.api('/api/analytics/paper-study', {
+          subject: this.paperForm.subject,
+          secs: mins * 60,
+          note: this.paperForm.note,
+        }));
+        this.paperForm.note = '';
+        this.showToast(`Logged ${mins}m of Paper Study.`);
+      } catch (e) { this.showToast(e.message, true); }
+    },
+    async toggleDeductMode(enabled) {
+      try {
+        this.applyData(await this.api('/api/analytics/deduct-mode', { deduct_distraction_time: !!enabled }));
+        this.showToast(enabled ? 'Distraction time deduction ON.' : 'Distraction time deduction OFF.');
+      } catch (e) { this.showToast(e.message, true); }
     },
     async cancelRemoveApp(name) {
       try { this.applyData(await this.api('/api/focus-apps/cancel-remove', { process_name: name })); this.showToast('Removal cancelled.'); }

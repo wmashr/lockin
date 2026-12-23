@@ -295,10 +295,79 @@ pub fn install_service_and_app(extension_src: Option<&Path>) -> Result<(), Strin
     let overlay_cmd = format!("\"{}\" --overlay", target_exe.display());
     let _ = run_cmd("reg", &["add", RUN_REG_KEY, "/v", RUN_VALUE_NAME, "/t", "REG_SZ", "/d", &overlay_cmd, "/f"]);
 
+    // Also register a highest-privilege Scheduled Task at logon so overlay auto-starts reliably after Fast Startup / Reboot
+    let _ = run_cmd(
+        "schtasks",
+        &[
+            "/Create",
+            "/TN",
+            "ALFocusOverlay",
+            "/TR",
+            &overlay_cmd,
+            "/SC",
+            "ONLOGON",
+            "/RL",
+            "HIGHEST",
+            "/F",
+        ],
+    );
+
+    // Allow LockIn LAN Companion Sync (HTTP 47831 + UDP Discovery 47832) on ALL Wi-Fi profiles (Private, Public, Domain)
+    let _ = run_cmd(
+        "netsh",
+        &[
+            "advfirewall",
+            "firewall",
+            "delete",
+            "rule",
+            "name=LockIn Companion Sync TCP",
+        ],
+    );
+    let _ = run_cmd(
+        "netsh",
+        &[
+            "advfirewall",
+            "firewall",
+            "add",
+            "rule",
+            "name=LockIn Companion Sync TCP",
+            "dir=in",
+            "action=allow",
+            "protocol=TCP",
+            "localport=47831",
+            "profile=any",
+        ],
+    );
+    let _ = run_cmd(
+        "netsh",
+        &[
+            "advfirewall",
+            "firewall",
+            "delete",
+            "rule",
+            "name=LockIn Companion Discovery UDP",
+        ],
+    );
+    let _ = run_cmd(
+        "netsh",
+        &[
+            "advfirewall",
+            "firewall",
+            "add",
+            "rule",
+            "name=LockIn Companion Discovery UDP",
+            "dir=in",
+            "action=allow",
+            "protocol=UDP",
+            "localport=47832",
+            "profile=any",
+        ],
+    );
+
     // Register standard Windows Add/Remove Programs uninstall entry (fully removable anytime)
     let uninstall_cmd = format!("\"{}\" --uninstall", target_exe.display());
     let _ = run_cmd("reg", &["add", UNINSTALL_REG_KEY, "/v", "DisplayName", "/t", "REG_SZ", "/d", "LockIn (ALFocus)", "/f"]);
-    let _ = run_cmd("reg", &["add", UNINSTALL_REG_KEY, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", "1.7.0", "/f"]);
+    let _ = run_cmd("reg", &["add", UNINSTALL_REG_KEY, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", "1.8.0", "/f"]);
     let _ = run_cmd("reg", &["add", UNINSTALL_REG_KEY, "/v", "Publisher", "/t", "REG_SZ", "/d", "ALFocus Local", "/f"]);
     let _ = run_cmd("reg", &["add", UNINSTALL_REG_KEY, "/v", "InstallLocation", "/t", "REG_SZ", "/d", INSTALL_DIR, "/f"]);
     let _ = run_cmd("reg", &["add", UNINSTALL_REG_KEY, "/v", "UninstallString", "/t", "REG_SZ", "/d", &uninstall_cmd, "/f"]);
@@ -321,6 +390,9 @@ pub fn uninstall_service_and_app() -> Result<(), String> {
 
     println!("Stopping ALFocus desktop overlay agent & removing startup entry...");
     let _ = run_cmd("reg", &["delete", RUN_REG_KEY, "/v", RUN_VALUE_NAME, "/f"]);
+    let _ = run_cmd("schtasks", &["/Delete", "/TN", "ALFocusOverlay", "/F"]);
+    let _ = run_cmd("netsh", &["advfirewall", "firewall", "delete", "rule", "name=LockIn Companion Sync TCP"]);
+    let _ = run_cmd("netsh", &["advfirewall", "firewall", "delete", "rule", "name=LockIn Companion Discovery UDP"]);
     terminate_other_alfocus_instances();
 
     println!("Restoring Windows hosts file...");

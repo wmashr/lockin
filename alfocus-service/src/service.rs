@@ -20,8 +20,9 @@ use windows_sys::Win32::System::Services::{
     SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessAsUserW, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION,
-    STARTF_USESHOWWINDOW, STARTUPINFOW,
+    CreateProcessAsUserW, OpenProcess, TerminateProcess, CREATE_NO_WINDOW,
+    CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, PROCESS_TERMINATE, STARTF_USESHOWWINDOW,
+    STARTUPINFOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
@@ -121,10 +122,15 @@ unsafe fn set_status(
     SetServiceStatus(handle, &status);
 }
 
-/// Ensures `ALFocus.exe --overlay` is running in the active interactive user desktop session.
+/// Ensures `ALFocus.exe --overlay` is running and healthy in the active interactive user desktop session.
 /// Called periodically by `ALFocusService` (Session 0, LocalSystem) so desktop app blocking
-/// reliably starts after reboot, fast startup, logon, or if the overlay agent exits.
-pub fn ensure_overlay_agent_running(processes: &[RunningProcess]) {
+/// reliably starts after reboot, fast startup, logon, sleep/wake, or if the overlay agent stalls/exits.
+pub fn ensure_overlay_agent_running(
+    processes: &[RunningProcess],
+    last_overlay_heartbeat: u64,
+    now: u64,
+    service_started_at: u64,
+) {
     unsafe {
         let session_id = WTSGetActiveConsoleSessionId();
         if session_id == 0xFFFF_FFFF || session_id == 0 {
@@ -132,7 +138,7 @@ pub fn ensure_overlay_agent_running(processes: &[RunningProcess]) {
         }
 
         let mut explorer_ready = false;
-        let mut overlay_running = false;
+        let mut overlay_pids: Vec<u32> = Vec::new();
         for p in processes {
             if p.name_lower == "explorer.exe" || p.name_lower == "alfocus.exe" {
                 let mut pid_session: u32 = 0;
@@ -140,15 +146,39 @@ pub fn ensure_overlay_agent_running(processes: &[RunningProcess]) {
                     if p.name_lower == "explorer.exe" {
                         explorer_ready = true;
                     } else if p.name_lower == "alfocus.exe" {
-                        overlay_running = true;
+                        overlay_pids.push(p.pid);
                     }
                 }
             }
         }
 
-        // Wait until the user's desktop shell is up, and skip if overlay is already active in this session.
-        if !explorer_ready || overlay_running {
+        // Wait until the user's desktop shell is up
+        if !explorer_ready {
             return;
+        }
+
+        let overlay_running = !overlay_pids.is_empty();
+        // Consider overlay healthy if it sent a /api/desktop-snapshot heartbeat recently,
+        // or if the service just started within the last 12 seconds (grace period after boot/logon).
+        let heartbeat_fresh = last_overlay_heartbeat > 0 && now.saturating_sub(last_overlay_heartbeat) <= 18;
+        let in_grace = now.saturating_sub(service_started_at) <= 12;
+
+        if overlay_running && (heartbeat_fresh || in_grace) {
+            return;
+        }
+
+        // If an overlay process exists in the user session but stopped reporting heartbeats
+        // (e.g. stalled after reboot/fast startup or launched before desktop station was ready),
+        // cleanly terminate it so a fresh elevated overlay instance starts cleanly.
+        if overlay_running && !heartbeat_fresh && !in_grace {
+            for pid in overlay_pids {
+                let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+                if !h.is_null() {
+                    let _ = TerminateProcess(h, 0);
+                    CloseHandle(h);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
         }
 
         let Ok(exe_path) = std::env::current_exe() else {

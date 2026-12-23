@@ -6,13 +6,15 @@
 
 [![Website](https://img.shields.io/badge/Website-Live%20Site-ff5212?style=flat-square)](https://wmashr.github.io/lockin/)
 [![Windows](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4?style=flat-square)](https://github.com/wmashr/lockin/releases)
+[![Android](https://img.shields.io/badge/Android-Tablet%20%26%20Phone-3DDC84?style=flat-square)](https://github.com/wmashr/lockin/releases)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-DEA584?style=flat-square)](https://www.rust-lang.org/)
+[![Kotlin](https://img.shields.io/badge/Android-Jetpack%20Compose-7F52FF?style=flat-square)](./lockin-android)
 [![Chrome Extension](https://img.shields.io/badge/Extension-Manifest%20V3-4285F4?style=flat-square)](./extension)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)](./LICENSE)
 
 🌐 **Website:** https://wmashr.github.io/lockin/
 
-**LockIn** *(formerly ALFocus Study Guard)* is an ultra-lightweight, privacy-first **Windows Study Focus & App/Website Blocker** built in **Rust** + **Chrome Manifest V3**, tailored for Sri Lankan **GCE A/L** students (**Combined Maths, Physics & ICT**).
+**LockIn** *(formerly ALFocus Study Guard)* is an ultra-lightweight, privacy-first **Windows, Android (Tablet & Phone) & Chrome Study Focus Blocker**, tailored for Sri Lankan **GCE A/L** students (**Combined Maths, Physics & ICT**).
 
 Instead of harshly killing apps or breaking pages with ugly DNS errors, LockIn applies a **native Windows Acrylic Blur overlay** directly over blocked desktop windows and a **glassmorphism blur guard** inside Chrome/Brave—while remaining **100% cleanly removable anytime**.
 
@@ -29,9 +31,14 @@ Instead of harshly killing apps or breaking pages with ugly DNS errors, LockIn a
   - Preloaded with GCE A/L keywords and trusted Sri Lankan & international channels for **Combined Maths, Physics, and ICT**.
   - Watching an A/L video activates the focus lock for your configured duration—blocking distracting sites, apps, YouTube Shorts, and non-A/L videos.
   - Works **100% offline with keywords**, with an optional **Gemini API** fallback (`gemini-2.5-flash-lite` / `gemini-2.5-flash`) for ambiguous videos.
-- **Strict Multi-Day Site Blocker & Removal Cooldowns**
-  - Lock distracting domains for **1, 3, or 7 days** (unremovable until the timer ends).
-  - Global A/L blocked sites (3-hour cooldown) and blocked apps (1-hour cooldown) prevent impulsive unblocking.
+- **Strict Multi-Day Site/App Blocker & 5-Min Removal Cooldowns**
+  - Lock distracting domains/apps for **1, 3, or 7 days** (unremovable until the timer ends).
+  - Global A/L blocked sites (3-hour cooldown) and blocked apps (**5-minute cooldown**) prevent impulsive unblocking.
+- **Android Tablet & Phone Companion App (`lockin-android`)**
+  - Same LockIn Bento UI (Light & Dark mode) with left Navigation Rail on tablets and compact bottom navigation on phones.
+  - **Auto-Connect over Wi-Fi (UDP + Parallel Subnet Scan):** Mirrors Windows LockIn rules & locks automatically, syncs 14-day analytics, Paper Work, Meal Breaks & Quotes both ways, or runs **100% Standalone**.
+- **Real Working Time Line Graph & Paper Work Modes**
+  - Counts **only verified active work**: foreground PDF/study apps with real scrolling/input, YouTube strictly while actively playing, and offline **Paper Work** (variable paper timer, **Flip-to-Focus** with `unflipped time + 5m` penalty, 30m honest check-in + Proof Snap, optional on-device Camera Desk Presence, and optional **Distraction Time Deduction**).
 - **20-Minute Meal Breaks**
   - Up to **3 meal breaks per day** (20 minutes each) that cleanly pause all locks when you actually need a break, or can be ended early.
 - **Modern Bento Admin Dashboard (Light & Dark Mode)**
@@ -45,15 +52,11 @@ Instead of harshly killing apps or breaking pages with ugly DNS errors, LockIn a
 
 ## Quick Setup (Windows 10 / 11)
 
-### 1. Download the All-in-One Setup ZIP (Recommended)
-1. Download **[`LockIn-v1.7.0-Windows.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-v1.7.0-Windows.zip)** from [Releases](../../releases) — it includes:
-   - `ALFocus-Setup.exe` (Windows Service + silent Acrylic blur overlay installer)
-   - `extension/` (ready-to-load Chrome / Brave / Edge extension folder)
-   - `LockIn-Setup-Guide.pdf` (4-page step-by-step guide with real Windows screenshots — [View PDF](./docs/LockIn-Setup-Guide.pdf))
-   - `Uninstall-LockIn.bat`
-2. Right-click the ZIP → **Extract All...** → double-click `ALFocus-Setup.exe` and accept the Administrator prompt.
+### 1. Download the All-in-One Windows ZIP & Android APK (v1.8.3)
+1. **Windows:** Download **[`LockIn-v1.8.3-Windows.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-v1.8.3-Windows.zip)** from [Releases](../../releases) — extract and run `ALFocus-Setup.exe` as Administrator.
+2. **Android (Tablet & Phone):** Download **[`LockIn-Android-v1.8.3.apk`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Android-v1.8.3.apk)**, install it, grant Accessibility & Usage access, and tap **Auto-Find PC** on the same Wi-Fi (or switch to Standalone Mode).
 
-*(Need only the browser extension? Download **[`LockIn-Extension-v1.7.0.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Extension-v1.7.0.zip)** directly.)*
+*(Need only the browser extension? Download **[`LockIn-Extension-v1.8.3.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Extension-v1.8.3.zip)** directly.)*
 
 ### 2. Load the Chrome / Brave / Edge Extension
 1. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).

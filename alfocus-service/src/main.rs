@@ -13,7 +13,7 @@ use api::SharedContext;
 use state::{default_state_path, load_state, matches_app_rule, save_state, ClockGuard, SERVICE_PORT};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -100,6 +100,7 @@ fn run_core_engine(service_mode: bool, external_stop: &AtomicBool) {
     let initial_state = load_state(&state_path);
     let clock = ClockGuard::new(initial_state.last_saved_wall);
 
+    let service_started_at = clock.now();
     let ctx = Arc::new(SharedContext {
         state: Mutex::new(initial_state),
         state_path,
@@ -107,6 +108,10 @@ fn run_core_engine(service_mode: bool, external_stop: &AtomicBool) {
         hosts_warning: Mutex::new(None),
         desktop_windows: Mutex::new(Vec::new()),
         installed_apps: Mutex::new(Vec::new()),
+        last_overlay_heartbeat: AtomicU64::new(0),
+        last_desktop_idle_secs: AtomicU64::new(999),
+        foreground_window: Mutex::new(None),
+        last_companion: Mutex::new(None),
     });
 
     // Initial hosts sync on startup (clears old hosts entries when strict_hosts_block is false)
@@ -133,9 +138,10 @@ fn run_core_engine(service_mode: bool, external_stop: &AtomicBool) {
         let now = ctx.clock.now();
         let processes = procwatch::snapshot_processes();
 
-        // Keep desktop blur overlay agent alive in the active user session after reboot / logon / restart
+        // Keep desktop blur overlay agent alive & responsive in the active user session after reboot / logon / restart
         if service_mode && tick_count % 3 == 0 {
-            service::ensure_overlay_agent_running(&processes);
+            let last_hb = ctx.last_overlay_heartbeat.load(Ordering::SeqCst);
+            service::ensure_overlay_agent_running(&processes, last_hb, now, service_started_at);
         }
 
         let windows_snap = ctx.desktop_windows.lock().unwrap().clone();
@@ -176,12 +182,56 @@ fn run_core_engine(service_mode: bool, external_stop: &AtomicBool) {
             }
             prev_running_triggers = current_triggers;
 
-            // 2. Automatic activity analytics every 10 ticks (~15 seconds)
+            // 2. Real active engagement analytics every 10 ticks (~15 seconds):
+            //    Count ONLY when user had real mouse/scroll/keyboard input within the last 60s
+            //    AND a study app / PDF viewer is the actual focused foreground window!
             if tick_count > 0 && tick_count % 10 == 0 {
-                let focus_active = guard.is_any_focus_active(now);
-                if focus_active || !active_study_apps.is_empty() {
-                    guard.record_service_tick(focus_active, &active_study_apps, 15);
-                    state_dirty = true;
+                let idle_secs = ctx.last_desktop_idle_secs.load(Ordering::SeqCst);
+                let fg_win = ctx.foreground_window.lock().ok().and_then(|g| g.clone());
+                if idle_secs <= 60 {
+                    if let Some(fg) = fg_win {
+                        let matched_trigger = triggers_snapshot.iter().find(|r| {
+                            r.enabled && matches_app_rule(&r.process_name, &fg.process_name, &fg.title, &fg.exe_path)
+                        });
+                        let fg_lower = format!("{} {}", fg.process_name, fg.title).to_lowercase();
+                        let is_pdf_or_study_reader = fg_lower.contains(".pdf")
+                            || fg_lower.contains("foxit")
+                            || fg_lower.contains("acrobat")
+                            || fg_lower.contains("sumatrapdf")
+                            || fg_lower.contains("xodo")
+                            || fg_lower.contains("onenote")
+                            || fg_lower.contains("anki")
+                            || fg_lower.contains("obsidian");
+
+                        let engaged_label = if let Some(rule) = matched_trigger {
+                            Some(format!("{} {}", rule.process_name, fg.title))
+                        } else if is_pdf_or_study_reader {
+                            Some(if fg.title.trim().is_empty() {
+                                fg.process_name.clone()
+                            } else {
+                                fg.title.clone()
+                            })
+                        } else {
+                            None
+                        };
+
+                        if let Some(lbl) = engaged_label {
+                            guard.record_service_tick(Some(&lbl), 15);
+                            state_dirty = true;
+                        } else {
+                            // Track active time spent in distracting / non-study apps (WhatsApp, IG, Discord, Games, etc.)
+                            let is_in_blocked_list = guard.focus_blocked_apps.iter().any(|b| {
+                                matches_app_rule(b, &fg.process_name, &fg.title, &fg.exe_path)
+                            });
+                            let common_distraction = ["whatsapp", "instagram", "tiktok", "discord", "facebook", "messenger", "telegram", "snapchat", "netflix", "twitch", "reddit", "roblox", "valorant", "steam", "gta"]
+                                .iter()
+                                .any(|k| fg_lower.contains(k));
+                            if is_in_blocked_list || common_distraction {
+                                guard.record_distraction_tick(15);
+                                state_dirty = true;
+                            }
+                        }
+                    }
                 }
             }
 

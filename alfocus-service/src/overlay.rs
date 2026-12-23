@@ -33,9 +33,11 @@ use windows_sys::Win32::Graphics::Gdi::{
     OUT_DEFAULT_PRECIS, PS_SOLID, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{
     CreateMutexW, OpenProcess, TerminateProcess, PROCESS_TERMINATE,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumChildWindows,
     EnumWindows, GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect,
@@ -87,6 +89,8 @@ struct OverlaySyncResp {
 struct DesktopSnapshotReq {
     windows: Vec<DesktopWindowInfo>,
     installed_apps: Vec<String>,
+    idle_secs: u64,
+    foreground: Option<DesktopWindowInfo>,
 }
 
 #[derive(Clone)]
@@ -120,6 +124,8 @@ struct OverlayInstance {
 
 struct SharedSync {
     latest_windows: Vec<DesktopWindowInfo>,
+    latest_foreground: Option<DesktopWindowInfo>,
+    latest_idle_secs: u64,
     sync_resp: OverlaySyncResp,
     last_resp_local_wall: u64,
 }
@@ -164,6 +170,8 @@ pub fn run_overlay_agent() {
 
     let shared = Arc::new(Mutex::new(SharedSync {
         latest_windows: Vec::new(),
+        latest_foreground: None,
+        latest_idle_secs: 0,
         sync_resp: OverlaySyncResp::default(),
         last_resp_local_wall: 0,
     }));
@@ -183,11 +191,11 @@ pub fn run_overlay_agent() {
     let sync_shared = Arc::clone(&shared);
     let installed_reader = Arc::clone(&installed_apps_cache);
     thread::spawn(move || loop {
-        let wins = {
+        let (wins, fg, idle) = {
             sync_shared
                 .lock()
-                .map(|g| g.latest_windows.clone())
-                .unwrap_or_default()
+                .map(|g| (g.latest_windows.clone(), g.latest_foreground.clone(), g.latest_idle_secs))
+                .unwrap_or_else(|_| (Vec::new(), None, 999))
         };
         let installed = {
             installed_reader
@@ -198,6 +206,8 @@ pub fn run_overlay_agent() {
         let payload = DesktopSnapshotReq {
             windows: wins,
             installed_apps: installed,
+            idle_secs: idle,
+            foreground: fg,
         };
         if let Some(resp) = post_desktop_snapshot(&payload) {
             if let Ok(mut g) = sync_shared.lock() {
@@ -405,8 +415,26 @@ fn clamp_to_monitor_work_area(hwnd: HWND, rect: RECT) -> RECT {
     }
 }
 
+fn current_user_idle_secs() -> u64 {
+    unsafe {
+        let mut lii = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        if GetLastInputInfo(&mut lii) == 0 {
+            return 0;
+        }
+        let now_ms = GetTickCount();
+        let diff_ms = now_ms.wrapping_sub(lii.dwTime);
+        (diff_ms / 1000) as u64
+    }
+}
+
 fn tick_overlays() {
     let visible = enumerate_visible_windows();
+    let fg_hwnd = unsafe { GetForegroundWindow() };
+    let fg_hwnd_val = fg_hwnd as isize;
+    let idle_secs = current_user_idle_secs();
 
     let snapshot_list: Vec<DesktopWindowInfo> = visible
         .iter()
@@ -417,10 +445,18 @@ fn tick_overlays() {
         })
         .collect();
 
+    let fg_info = visible.iter().find(|w| w.hwnd == fg_hwnd_val).map(|w| DesktopWindowInfo {
+        title: w.title.clone(),
+        process_name: w.process_name.clone(),
+        exe_path: w.exe_path.clone(),
+    });
+
     let (sync_resp, now_est) = SYNC_REF.with(|r| {
         if let Some(shared) = r.borrow().as_ref() {
             if let Ok(mut g) = shared.lock() {
                 g.latest_windows = snapshot_list;
+                g.latest_foreground = fg_info;
+                g.latest_idle_secs = idle_secs;
                 let elapsed = raw_wall_unix().saturating_sub(g.last_resp_local_wall);
                 let now_est = if g.sync_resp.now > 0 {
                     g.sync_resp.now.saturating_add(elapsed)
@@ -434,8 +470,6 @@ fn tick_overlays() {
     });
 
     let mut matched_targets: HashSet<isize> = HashSet::new();
-    let fg_hwnd = unsafe { GetForegroundWindow() };
-    let fg_hwnd_val = fg_hwnd as isize;
     let mut fg_pid: u32 = 0;
     if !fg_hwnd.is_null() {
         unsafe {

@@ -7,7 +7,7 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
 pub const DEFAULT_LOCK_DAYS: u64 = 3;
 pub const SERVICE_PORT: u16 = 47831;
-pub const APP_REMOVAL_COOLDOWN_SECS: u64 = 3600; // 1 hour
+pub const APP_REMOVAL_COOLDOWN_SECS: u64 = 5 * 60; // 5 minutes
 pub const SITE_REMOVAL_COOLDOWN_SECS: u64 = 3 * 3600; // 3 hours
 pub const MEAL_BREAK_DURATION_SECS: u64 = 20 * 60; // 20 minutes
 pub const MEAL_BREAKS_PER_DAY: u8 = 3;
@@ -107,6 +107,12 @@ pub struct DailyActivity {
     #[serde(default)]
     pub study_app_secs: u64,
     #[serde(default)]
+    pub paper_secs: u64,
+    #[serde(default)]
+    pub distraction_secs: u64,
+    #[serde(default)]
+    pub paper_sessions: Vec<String>,
+    #[serde(default)]
     pub blocked_attempts: u64,
     #[serde(default)]
     pub subjects: SubjectSecs,
@@ -128,6 +134,9 @@ impl Default for DailyActivity {
             focus_secs: 0,
             al_video_secs: 0,
             study_app_secs: 0,
+            paper_secs: 0,
+            distraction_secs: 0,
+            paper_sessions: Vec::new(),
             blocked_attempts: 0,
             subjects: SubjectSecs::default(),
             videos_watched: Vec::new(),
@@ -158,7 +167,7 @@ pub struct AppState {
     /// Pending delayed removals: key = domain, value = unix timestamp when removal unlocks (3h)
     #[serde(default)]
     pub pending_site_removals: HashMap<String, u64>,
-    /// Pending delayed removals: key = process_name, value = unix timestamp when removal unlocks (1h)
+    /// Pending delayed removals: key = process_name, value = unix timestamp when removal unlocks (5m)
     #[serde(default)]
     pub pending_app_removals: HashMap<String, u64>,
     #[serde(default)]
@@ -183,6 +192,9 @@ pub struct AppState {
     /// User-defined or Gemini-generated motivation quotes shown in blur overlays
     #[serde(default)]
     pub custom_quotes: Vec<String>,
+    /// Optional: deduct non-study/distraction app usage (WhatsApp, IG, Games, etc.) from Real Working Time
+    #[serde(default)]
+    pub deduct_distraction_time: bool,
     #[serde(default)]
     pub last_saved_wall: u64,
 }
@@ -496,6 +508,7 @@ impl Default for AppState {
             exam_date: default_exam_date(),
             daily_activity: BTreeMap::new(),
             custom_quotes: Vec::new(),
+            deduct_distraction_time: false,
             last_saved_wall: raw_wall_unix(),
         }
     }
@@ -1088,7 +1101,7 @@ impl AppState {
         Ok(())
     }
 
-    /// Requests removal of a blacklisted desktop app (1-hour waiting cooldown before removal unlocks).
+    /// Requests removal of a blacklisted desktop app (5-minute waiting cooldown before removal unlocks).
     pub fn request_focus_app_removal(&mut self, proc_raw: &str, now: u64) -> Result<u64, String> {
         let target = proc_raw.trim();
         let Some(existing) = self
@@ -1113,7 +1126,7 @@ impl AppState {
             .retain(|k, _| !k.eq_ignore_ascii_case(target));
     }
 
-    /// Confirms removal of a blacklisted desktop app ONLY after the 1-hour request cooldown has elapsed.
+    /// Confirms removal of a blacklisted desktop app ONLY after the 5-minute request cooldown has elapsed.
     pub fn remove_focus_app(&mut self, proc_raw: &str, now: u64) -> Result<(), String> {
         let target = proc_raw.trim();
         let matched_key = self
@@ -1122,7 +1135,7 @@ impl AppState {
             .find(|k| k.eq_ignore_ascii_case(target))
             .cloned();
         let Some(key) = matched_key else {
-            return Err("Request removal first. Blacklisted apps have a 1-hour cooldown before deletion.".to_string());
+            return Err("Request removal first. Blacklisted apps have a 5-minute cooldown before deletion.".to_string());
         };
         let unlock_at = self.pending_app_removals[&key];
         if unlock_at > now {
@@ -1295,20 +1308,108 @@ impl AppState {
         entry.blocked_attempts = entry.blocked_attempts.saturating_add(1);
     }
 
-    pub fn record_service_tick(&mut self, active_focus: bool, running_study_apps: &[String], delta_secs: u64) {
-        if !active_focus && running_study_apps.is_empty() {
-            return;
-        }
-        let (entry, hour) = self.today_entry_mut();
-        if active_focus {
-            entry.focus_secs = entry.focus_secs.saturating_add(delta_secs);
-            entry.hourly_focus_secs[hour] = entry.hourly_focus_secs[hour].saturating_add(delta_secs);
-        }
-        if !running_study_apps.is_empty() {
-            entry.study_app_secs = entry.study_app_secs.saturating_add(delta_secs);
-            for app in running_study_apps {
-                *entry.study_apps_used.entry(app.clone()).or_insert(0) += delta_secs;
+    pub fn record_distraction_tick(&mut self, delta_secs: u64) {
+        let (entry, _) = self.today_entry_mut();
+        entry.distraction_secs = entry.distraction_secs.saturating_add(delta_secs);
+    }
+
+    /// Merges companion Android/Tablet daily activity cleanly (max per bucket so repeated syncs are idempotent).
+    pub fn merge_companion_activity(&mut self, incoming: &BTreeMap<String, DailyActivity>) -> bool {
+        let mut changed = false;
+        for (date, inc) in incoming {
+            if date.len() != 10 {
+                continue;
             }
+            let cur = self.daily_activity.entry(date.clone()).or_default();
+            if cur.hourly_focus_secs.len() != 24 {
+                cur.hourly_focus_secs.resize(24, 0);
+            }
+            macro_rules! merge_max {
+                ($a:expr, $b:expr) => {
+                    if $b > $a {
+                        $a = $b;
+                        changed = true;
+                    }
+                };
+            }
+            merge_max!(cur.study_app_secs, inc.study_app_secs);
+            merge_max!(cur.al_video_secs, inc.al_video_secs);
+            merge_max!(cur.paper_secs, inc.paper_secs);
+            merge_max!(cur.distraction_secs, inc.distraction_secs);
+            merge_max!(cur.focus_secs, inc.focus_secs);
+            merge_max!(cur.blocked_attempts, inc.blocked_attempts);
+            merge_max!(cur.subjects.combined_maths, inc.subjects.combined_maths);
+            merge_max!(cur.subjects.physics, inc.subjects.physics);
+            merge_max!(cur.subjects.ict, inc.subjects.ict);
+            merge_max!(cur.subjects.general_al, inc.subjects.general_al);
+            for (hr, &v) in inc.hourly_focus_secs.iter().enumerate().take(24) {
+                merge_max!(cur.hourly_focus_secs[hr], v);
+            }
+            for s in &inc.paper_sessions {
+                if !cur.paper_sessions.contains(s) && cur.paper_sessions.len() < 30 {
+                    cur.paper_sessions.push(s.clone());
+                    changed = true;
+                }
+            }
+            for v in &inc.videos_watched {
+                if !cur.videos_watched.contains(v) && cur.videos_watched.len() < 30 {
+                    cur.videos_watched.push(v.clone());
+                    changed = true;
+                }
+            }
+        }
+        while self.daily_activity.len() > 90 {
+            if let Some(first_key) = self.daily_activity.keys().next().cloned() {
+                self.daily_activity.remove(&first_key);
+            } else {
+                break;
+            }
+        }
+        changed
+    }
+
+    pub fn record_paper_study(&mut self, subject: &str, secs: u64, note: &str) {
+        let clamped = secs.clamp(60, 12 * 3600);
+        let (entry, hour) = self.today_entry_mut();
+        entry.paper_secs = entry.paper_secs.saturating_add(clamped);
+        entry.hourly_focus_secs[hour] = entry.hourly_focus_secs[hour].saturating_add(clamped);
+        match subject.trim().to_lowercase().as_str() {
+            "combined_maths" | "maths" => {
+                entry.subjects.combined_maths = entry.subjects.combined_maths.saturating_add(clamped)
+            }
+            "physics" => entry.subjects.physics = entry.subjects.physics.saturating_add(clamped),
+            "ict" => entry.subjects.ict = entry.subjects.ict.saturating_add(clamped),
+            _ => entry.subjects.general_al = entry.subjects.general_al.saturating_add(clamped),
+        }
+        let clean_note = note.trim();
+        let mins = clamped / 60;
+        let summary = if clean_note.is_empty() {
+            format!("{} ({}m paper work)", subject, mins)
+        } else {
+            format!("{} ({}m): {}", subject, mins, clean_note.chars().take(70).collect::<String>())
+        };
+        if entry.paper_sessions.len() >= 30 {
+            entry.paper_sessions.remove(0);
+        }
+        entry.paper_sessions.push(summary);
+    }
+
+    pub fn record_service_tick(&mut self, active_engaged_app: Option<&str>, delta_secs: u64) {
+        // Count ONLY real active study engagement (foreground study app/PDF with recent mouse/scroll/keyboard input),
+        // NOT merely having an app open idle in the background!
+        let Some(app_name) = active_engaged_app else {
+            return;
+        };
+        let (entry, hour) = self.today_entry_mut();
+        entry.study_app_secs = entry.study_app_secs.saturating_add(delta_secs);
+        entry.focus_secs = entry.focus_secs.saturating_add(delta_secs);
+        entry.hourly_focus_secs[hour] = entry.hourly_focus_secs[hour].saturating_add(delta_secs);
+        *entry.study_apps_used.entry(app_name.to_string()).or_insert(0) += delta_secs;
+        match classify_subject(app_name) {
+            "combined_maths" => entry.subjects.combined_maths = entry.subjects.combined_maths.saturating_add(delta_secs),
+            "physics" => entry.subjects.physics = entry.subjects.physics.saturating_add(delta_secs),
+            "ict" => entry.subjects.ict = entry.subjects.ict.saturating_add(delta_secs),
+            _ => entry.subjects.general_al = entry.subjects.general_al.saturating_add(delta_secs),
         }
     }
 }
@@ -1356,13 +1457,13 @@ mod tests {
         let mut st = AppState::default();
         let t0 = 1_700_000_000;
 
-        // 1-hour blacklisted app cooldown
+        // 5-minute blacklisted app cooldown
         st.add_focus_app("discord.exe").unwrap();
         assert!(st.remove_focus_app("discord.exe", t0).is_err());
         let unlock_app = st.request_focus_app_removal("discord.exe", t0).unwrap();
-        assert_eq!(unlock_app, t0 + 3600);
-        assert!(st.remove_focus_app("discord.exe", t0 + 3599).is_err());
-        assert!(st.remove_focus_app("discord.exe", t0 + 3600).is_ok());
+        assert_eq!(unlock_app, t0 + 300);
+        assert!(st.remove_focus_app("discord.exe", t0 + 299).is_err());
+        assert!(st.remove_focus_app("discord.exe", t0 + 300).is_ok());
         assert!(!st.focus_blocked_apps.contains(&"discord.exe".to_string()));
 
         // 3-hour focus website cooldown

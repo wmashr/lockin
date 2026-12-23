@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LockIn</string>
+    <string name="accessibility_service_label">LockIn Study Guard</string>
+    <string name="accessibility_service_description">Detects when you open a study trigger app or a blocked distraction app during Focus Mode, enforces A/L Study Mode &amp; synced Windows rules, and optionally detects A/L study videos on YouTube. All data stays strictly on your device and local Wi-Fi.</string>
+</resources>
