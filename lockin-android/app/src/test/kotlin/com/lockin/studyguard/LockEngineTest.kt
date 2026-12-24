@@ -173,4 +173,14 @@ class LockEngineTest {
         assertEquals(7200L + 420L, session.totalRequiredSecs(now))
         assertEquals((7200L + 420L) - 1800L, session.remainingSecs(now))
     }
+
+    @Test
+    fun youtubePhysicsIctAndCombinedMathsTitlesTriggerStudyMode() {
+        val cfg = com.lockin.studyguard.data.AlStudyConfig()
+        assertTrue(LockEngine.matchesAlStudyText("2025 A/L Physics Gravitational Field Past Paper Discussion", cfg))
+        assertTrue(LockEngine.matchesAlStudyText("Combined Maths Integration by Parts Pure Paper 1", cfg))
+        assertTrue(LockEngine.matchesAlStudyText("A/L ICT Karnaugh Map and SQL Normalization 3NF", cfg))
+        assertTrue(LockEngine.matchesAlStudyText("භෞතික විද්‍යාව යාන්ත්‍ර විද්‍යාව 2026 Revision", cfg))
+        assertFalse(LockEngine.matchesAlStudyText("GTA 5 Funny Moments Highlights Episode 12", cfg))
+    }
 }

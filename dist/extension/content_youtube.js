@@ -1,6 +1,9 @@
 (() => {
   let lastCheckedKey = "";
+  let triggeredVideoId = "";
   let checkTimer = null;
+  let followUpTimer1 = null;
+  let followUpTimer2 = null;
   let pulseTimer = null;
   let activeAlVideo = null;
   let recordedBlockKey = "";
@@ -21,33 +24,63 @@
       : u.searchParams.get("v") || "";
 
     let title = "";
-    const h1 =
-      document.querySelector("h1.ytd-watch-metadata yt-formatted-string") ||
-      document.querySelector("ytd-watch-metadata h1") ||
-      document.querySelector("h2.ytd-reel-player-header-renderer") ||
-      document.querySelector("meta[name='title']");
-    if (h1) {
-      title = (h1.getAttribute("content") || h1.textContent || "").trim();
+    const titleSelectors = [
+      "ytd-watch-metadata h1 yt-formatted-string",
+      "#title h1 yt-formatted-string",
+      "h1.ytd-watch-metadata yt-formatted-string",
+      "ytd-watch-metadata h1",
+      "h2.ytd-reel-player-header-renderer",
+      "meta[name='title']",
+      "meta[property='og:title']"
+    ];
+    for (const sel of titleSelectors) {
+      const el = document.querySelector(sel);
+      if (el) {
+        const t = (el.getAttribute("content") || el.textContent || "").trim();
+        if (t && t.toLowerCase() !== "youtube") {
+          title = t;
+          break;
+        }
+      }
     }
-    if (!title) {
-      title = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube\s*$/i, "").trim();
+    const docTitle = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube\s*$/i, "").trim();
+    if (!title || title.toLowerCase() === "youtube") {
+      title = docTitle;
     }
 
     let channel = "";
-    const chEl =
-      document.querySelector("ytd-watch-metadata ytd-channel-name a") ||
-      document.querySelector("#owner #channel-name a") ||
-      document.querySelector("ytd-channel-name a");
-    if (chEl) {
-      channel = (chEl.textContent || "").trim();
+    const channelSelectors = [
+      "ytd-watch-metadata ytd-channel-name a",
+      "ytd-video-owner-renderer #channel-name a",
+      "#upload-info #channel-name a",
+      "#owner #channel-name a",
+      "ytd-channel-name #text",
+      "ytd-channel-name a",
+      "span[itemprop='author'] link[itemprop='name']"
+    ];
+    for (const sel of channelSelectors) {
+      const el = document.querySelector(sel);
+      if (el) {
+        const c = (el.getAttribute("content") || el.textContent || "").trim();
+        if (c) {
+          channel = c;
+          break;
+        }
+      }
     }
 
     let description = "";
     const descEl =
+      document.querySelector("#attributed-snippet-text") ||
       document.querySelector("#description-inline-expander") ||
+      document.querySelector("ytd-text-inline-expander") ||
       document.querySelector("meta[name='description']");
     if (descEl) {
-      description = (descEl.getAttribute("content") || descEl.textContent || "").trim().slice(0, 400);
+      description = (descEl.getAttribute("content") || descEl.textContent || "").trim().slice(0, 500);
+    }
+    const metaKw = document.querySelector("meta[name='keywords']")?.getAttribute("content") || "";
+    if (metaKw) {
+      description = `${description} ${metaKw}`.trim().slice(0, 650);
     }
 
     return { isVideo: true, isShort, videoId, url, title, channel, description };
@@ -144,6 +177,7 @@
 
     if (!ctx.isVideo) {
       lastCheckedKey = "";
+      triggeredVideoId = "";
       recordedBlockKey = "";
       stopAlVideoPulse();
       if (window.ALFocusBlurGuard && window.ALFocusBlurGuard.isActive()) {
@@ -164,8 +198,8 @@
       return;
     }
 
-    const key = `${ctx.videoId}|${ctx.title}|${ctx.channel}`;
-    if (key === lastCheckedKey) return;
+    const key = `${ctx.videoId}|${ctx.title}|${ctx.channel}|${ctx.description.slice(0, 80)}`;
+    if (key === lastCheckedKey && triggeredVideoId === ctx.videoId) return;
     lastCheckedKey = key;
 
     try {
@@ -182,8 +216,10 @@
       if (!res) return;
 
       if (res.action === "BLOCK") {
+        triggeredVideoId = "";
         blurAndLockVideo(res.reason, ctx.title, res.until);
       } else if (res.action === "ALLOW_AL") {
+        triggeredVideoId = ctx.videoId;
         recordedBlockKey = "";
         if (window.ALFocusBlurGuard && window.ALFocusBlurGuard.isActive()) {
           window.ALFocusBlurGuard.unmount();
@@ -206,23 +242,32 @@
 
   function scheduleCheck(delay = 250) {
     clearTimeout(checkTimer);
+    clearTimeout(followUpTimer1);
+    clearTimeout(followUpTimer2);
     checkTimer = setTimeout(() => evaluatePage(0), delay);
+    // Re-check after YouTube SPA asynchronously updates title/channel/description DOM
+    followUpTimer1 = setTimeout(() => evaluatePage(0), delay + 1200);
+    followUpTimer2 = setTimeout(() => evaluatePage(0), delay + 3200);
   }
 
   window.addEventListener("yt-navigate-finish", () => {
     lastCheckedKey = "";
+    triggeredVideoId = "";
     scheduleCheck(200);
   });
   window.addEventListener("yt-page-data-updated", () => scheduleCheck(250));
   window.addEventListener("popstate", () => {
     lastCheckedKey = "";
+    triggeredVideoId = "";
     scheduleCheck(200);
   });
 
   let lastUrl = location.href;
+  let lastDocTitle = document.title;
   setInterval(() => {
-    if (location.href !== lastUrl) {
+    if (location.href !== lastUrl || document.title !== lastDocTitle) {
       lastUrl = location.href;
+      lastDocTitle = document.title;
       lastCheckedKey = "";
       scheduleCheck(200);
     }

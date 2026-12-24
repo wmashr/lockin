@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -46,17 +47,34 @@ class LockInAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 ActiveEngagementTracker.markForeground(pkg)
                 handleForegroundPackage(pkg, app, now)
+                if ((pkg == "com.google.android.youtube" || pkg == "app.revanced.android.youtube") && state.alStudy.enabled) {
+                    // Delayed scan after YouTube opens/switches a video so deep title/channel nodes finish rendering
+                    scope.launch {
+                        delay(1200L)
+                        inspectYoutubeWindow(app, LockEngine.nowEpochSec())
+                    }
+                }
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED,
             AccessibilityEvent.TYPE_VIEW_CLICKED,
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_START -> {
                 ActiveEngagementTracker.markUserInteraction(pkg)
+                if ((pkg == "com.google.android.youtube" || pkg == "app.revanced.android.youtube") && state.alStudy.enabled) {
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastYoutubeScanMs >= 1500L) {
+                        lastYoutubeScanMs = nowMs
+                        scope.launch {
+                            delay(800L)
+                            inspectYoutubeWindow(app, LockEngine.nowEpochSec())
+                        }
+                    }
+                }
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                if (pkg == "com.google.android.youtube" && state.alStudy.enabled) {
+                if ((pkg == "com.google.android.youtube" || pkg == "app.revanced.android.youtube") && state.alStudy.enabled) {
                     val nowMs = System.currentTimeMillis()
-                    if (nowMs - lastYoutubeScanMs >= 2500L) {
+                    if (nowMs - lastYoutubeScanMs >= 1500L) {
                         lastYoutubeScanMs = nowMs
                         inspectYoutubeWindow(app, now)
                     }
@@ -120,22 +138,24 @@ class LockInAccessibilityService : AccessibilityService() {
 
         val collectedText = StringBuilder()
         var isShortsVisible = false
+        var visitedNodes = 0
 
         fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 8) return
+            if (node == null || depth > 24 || visitedNodes >= 400) return
+            visitedNodes++
             val id = node.viewIdResourceName.orEmpty().lowercase()
             if (id.contains("reel_player") || id.contains("shorts_player") || id.contains("reel_recycler")) {
                 isShortsVisible = true
             }
-            val txt = node.text?.toString().orEmpty()
-            if (txt.length in 4..140) {
+            val txt = node.text?.toString().orEmpty().trim()
+            if (txt.length in 3..180) {
                 collectedText.append(' ').append(txt)
             }
-            val desc = node.contentDescription?.toString().orEmpty()
-            if (desc.length in 4..140 && !desc.equals(txt, ignoreCase = true)) {
+            val desc = node.contentDescription?.toString().orEmpty().trim()
+            if (desc.length in 3..180 && !desc.equals(txt, ignoreCase = true)) {
                 collectedText.append(' ').append(desc)
             }
-            val count = node.childCount.coerceAtMost(20)
+            val count = node.childCount.coerceAtMost(28)
             for (i in 0 until count) {
                 walk(node.getChild(i), depth + 1)
             }
@@ -166,15 +186,20 @@ class LockInAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Auto-trigger A/L Study Mode if watching an A/L video on YouTube
+        // Auto-trigger A/L Study Mode if watching a Physics, ICT, or Combined Maths video (118,000+ keywords!)
         // (Time is only counted in LockInMonitorService while audio/video is genuinely PLAYING!)
         if (state.alStudy.detectYoutubeAlVideos && !isShortsVisible) {
             val textBlob = collectedText.toString()
-            if (LockEngine.matchesAlStudyText(textBlob, state.alStudy)) {
+            val matchedReason = com.lockin.studyguard.data.AlKeywordCorpus.findMatch(
+                text = textBlob,
+                customKeywords = state.alStudy.keywords,
+                whitelistedChannels = state.alStudy.whitelistedChannels,
+            )
+            if (matchedReason != null) {
                 val snippet = textBlob.trim().take(80)
                 ActiveEngagementTracker.markAlVideoConfirmed(snippet)
                 scope.launch {
-                    app.repository.startAlStudyFocus("YouTube A/L Video")
+                    app.repository.startAlStudyFocus("YouTube A/L · $matchedReason")
                 }
             }
         }

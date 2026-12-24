@@ -370,12 +370,11 @@ object LockEngine {
     }
 
     fun matchesAlStudyText(text: String, config: AlStudyConfig): Boolean {
-        val lower = text.lowercase()
-        if (lower.isBlank()) return false
-        if (config.whitelistedChannels.any { ch -> ch.isNotBlank() && lower.contains(ch.lowercase()) }) {
-            return true
-        }
-        return config.keywords.any { kw -> kw.isNotBlank() && lower.contains(kw.lowercase()) }
+        return AlKeywordCorpus.findMatch(
+            text = text,
+            customKeywords = config.keywords,
+            whitelistedChannels = config.whitelistedChannels,
+        ) != null
     }
 
     fun classifySubject(text: String): String {

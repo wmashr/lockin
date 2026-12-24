@@ -18,5 +18,6 @@ class LockInApplication : Application() {
         repository = LockInRepository(this)
         installedApps = InstalledAppRepository(this)
         windowsSyncClient = WindowsLanSyncClient(this, repository)
+        com.lockin.studyguard.data.AlKeywordCorpus.preloadAsync(this)
     }
 }

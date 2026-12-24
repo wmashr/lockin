@@ -8,6 +8,59 @@ let lastSyncMs = 0;
 let serviceConnected = false;
 let lastDomainsKey = "";
 let lastIconKey = "";
+let corpus100kSet = null;
+let corpusLoadPromise = null;
+
+const SINHALA_AL_ROOTS = [
+  "උසස් පෙළ", "භෞතික", "සංයුක්ත", "ගණිත", "තොරතුරු", "තාක්ෂණ",
+  "පසුගිය ප්‍රශ්න", "බහුවරණ", "ව්‍යුහගත", "රචනා", "යාන්ත්‍ර",
+  "දෝලන", "තරංග", "තාප", "ගුරුත්වාකර්ෂණ", "විද්‍යුත්", "චුම්බක",
+  "ධාරා", "ඉලෙක්ට්‍රොනික", "පදාර්ථ", "විකිරණ", "අවකලන", "අනුකලන",
+  "ත්‍රිකෝණමිති", "සංකීර්ණ", "න්‍යාස", "දෛශික", "ස්ථිතික", "ගතික",
+  "සම්භාවිතා", "සංඛ්‍යාන", "තර්ක ද්වාර", "බූලියන්", "දත්ත සමුදාය",
+  "පරිගණක ජාල", "මෙහෙයුම් පද්ධති", "පයිතන්", "කුප්පිය", "පේපර්"
+];
+
+async function ensureCorpus100kLoaded() {
+  if (corpus100kSet) return corpus100kSet;
+  if (corpusLoadPromise) return corpusLoadPromise;
+  corpusLoadPromise = (async () => {
+    try {
+      const url = chrome.runtime.getURL("al_keywords_100k.txt.gz");
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Failed loading 100k corpus");
+      let text = "";
+      if (typeof DecompressionStream !== "undefined" && res.body) {
+        const decompressed = res.body.pipeThrough(new DecompressionStream("gzip"));
+        text = await new Response(decompressed).text();
+      } else {
+        text = await res.text();
+      }
+      const set = new Set();
+      const lines = text.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        const w = lines[i].trim();
+        if (w.length >= 2) set.add(w);
+      }
+      corpus100kSet = set;
+      return set;
+    } catch (e) {
+      const fallbackSet = new Set((ALFOCUS_DEFAULT_KEYWORDS || []).map(k => k.toLowerCase()));
+      corpus100kSet = fallbackSet;
+      return fallbackSet;
+    }
+  })();
+  return corpusLoadPromise;
+}
+
+function tokenizeForNgrams(text) {
+  return (text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9/\-\u0D80-\u0DFF\u0B80-\u0BFF]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
 
 function fmtCountdown(secs) {
   secs = Math.max(0, Math.floor(secs));
@@ -113,7 +166,7 @@ function domainMatches(hostname, blockedDomain) {
   return h === b || h.endsWith("." + b);
 }
 
-function matchAlKeywords(title, channel, description, keywords, whitelistedChannels) {
+async function matchAlKeywords(title, channel, description, keywords, whitelistedChannels) {
   const chLower = (channel || "").toLowerCase();
   for (const wc of whitelistedChannels || []) {
     const clean = (wc || "").trim().toLowerCase();
@@ -122,13 +175,44 @@ function matchAlKeywords(title, channel, description, keywords, whitelistedChann
     }
   }
 
-  const combined = `${title || ""} ${channel || ""} ${(description || "").slice(0, 400)}`.toLowerCase();
+  const combined = `${title || ""} ${channel || ""} ${(description || "").slice(0, 600)}`.toLowerCase();
+
+  // 1. Direct Sinhala Unicode GCE A/L root match
+  for (const root of SINHALA_AL_ROOTS) {
+    if (combined.includes(root)) {
+      return { matched: true, reason: `A/L Sinhala topic: ${root}` };
+    }
+  }
+
+  // 2. O(1) HashSet n-gram lookup across 118,000+ Physics, ICT & Combined Maths keywords
+  const corpus = await ensureCorpus100kLoaded();
+  const tokens = tokenizeForNgrams(combined);
+  const maxN = 4;
+  for (let i = 0; i < tokens.length; i++) {
+    let phrase = tokens[i];
+    if (corpus.has(phrase)) {
+      return { matched: true, reason: `100k Keyword: ${phrase}` };
+    }
+    for (let n = 2; n <= maxN && i + n <= tokens.length; n++) {
+      phrase = `${phrase} ${tokens[i + n - 1]}`;
+      if (corpus.has(phrase)) {
+        return { matched: true, reason: `100k Keyword: ${phrase}` };
+      }
+    }
+  }
+
+  // 3. Check user's custom keywords from Settings
   for (const kw of keywords || []) {
     const clean = (kw || "").trim().toLowerCase();
     if (!clean) continue;
-    const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(clean)}(?![a-z0-9])`, "i");
-    if (pattern.test(combined)) {
-      return { matched: true, reason: `Keyword: ${kw}` };
+    if (corpus.has(clean)) continue; // already checked in O(1) above
+    if (/^[a-z0-9\s/.\-+]+$/.test(clean)) {
+      const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(clean)}(?![a-z0-9])`, "i");
+      if (pattern.test(combined)) {
+        return { matched: true, reason: `Custom Keyword: ${kw}` };
+      }
+    } else if (combined.includes(clean)) {
+      return { matched: true, reason: `Custom Keyword: ${kw}` };
     }
   }
 
@@ -389,7 +473,8 @@ async function triggerAlStudyLock(title, channel) {
 }
 
 async function handleCheckYouTubeVideo(msg) {
-  let resp = await syncWithService(true);
+  let resp = await ensureCorpus100kLoaded();
+syncWithService(true);
   if (resp.meal_break_active || (resp.state?.meal_break?.active_until || 0) > nowSecs()) {
     return { action: "ALLOW_NORMAL", alFocusActive: false };
   }
@@ -409,7 +494,7 @@ async function handleCheckYouTubeVideo(msg) {
     };
   }
 
-  const kwResult = matchAlKeywords(
+  const kwResult = await matchAlKeywords(
     msg.title,
     msg.channel,
     msg.description,
@@ -531,7 +616,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         }).catch(() => {});
         sendResponse({ ok: true });
       } else if (msg.type === "GET_STATUS") {
-        const resp = await syncWithService(true);
+        const resp = await ensureCorpus100kLoaded();
+syncWithService(true);
         sendResponse({ ok: true, connected: serviceConnected, data: resp });
       } else if (msg.type === "ADD_STRICT_SITE") {
         const domain = normalizeDomain(msg.domain);
@@ -584,11 +670,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 chrome.alarms.create(SYNC_ALARM, { periodInMinutes: 0.15 });
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === SYNC_ALARM) {
-    syncWithService(true);
+    ensureCorpus100kLoaded();
+syncWithService(true);
   }
 });
 
 chrome.runtime.onInstalled.addListener(() => syncWithService(true));
 chrome.runtime.onStartup.addListener(() => syncWithService(true));
 
+ensureCorpus100kLoaded();
 syncWithService(true);
