@@ -103,6 +103,17 @@ class LockInViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun onAppResumed() {
+        refreshPermissions()
+        viewModelScope.launch {
+            repo.ensureLoaded()
+            val cfg = repo.state.value.windowsSync
+            if (cfg.enabled && cfg.syncMode != SyncMode.STANDALONE) {
+                syncClient.syncOnce(allowDiscoveryFallback = !repo.state.value.windowsSnapshot.connected)
+            }
+        }
+    }
+
     fun refreshInstalledApps(force: Boolean = true) {
         viewModelScope.launch {
             _installedApps.value = installedRepo.loadLaunchableApps(forceRefresh = force)
@@ -286,11 +297,22 @@ class LockInViewModel(application: Application) : AndroidViewModel(application) 
         note: String,
         durationMinutes: Int = state.value.paperModes.defaultPaperDurationMinutes,
         alsoLockApps: Boolean = true,
+        flipMode: Boolean = false,
     ) = viewModelScope.launch {
         val mins = durationMinutes.coerceIn(5, 600)
-        repo.updatePaperModes { it.copy(defaultPaperDurationMinutes = mins) }
-        repo.startPaperSession(subject, note, alsoLockApps = alsoLockApps, fixedDurationSecs = mins * 60L)
-        showToast("Paper Timer started (${LockEngine.formatHm(mins * 60L)} · $subject)")
+        repo.updatePaperModes { it.copy(defaultPaperDurationMinutes = mins, flipToFocusEnabled = false) }
+        repo.startPaperSession(
+            subject = subject,
+            note = note,
+            alsoLockApps = alsoLockApps,
+            startedByFlip = flipMode,
+            fixedDurationSecs = mins * 60L,
+        )
+        if (flipMode) {
+            showToast("Flip Paper armed (${LockEngine.formatHm(mins * 60L)}) — place face-down to start")
+        } else {
+            showToast("Paper Timer started (${LockEngine.formatHm(mins * 60L)} · $subject)")
+        }
     }
 
     fun pausePaperSession() = viewModelScope.launch {

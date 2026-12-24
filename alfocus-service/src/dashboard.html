@@ -280,7 +280,7 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <!-- Card 1: Mint — A/L Study Lock -->
-            <div @click="tab = 'settings'" class="cursor-pointer bg-mint bdr rounded-[26px] p-5 flex flex-col justify-between min-h-[162px] hover:-translate-y-0.5 transition">
+            <div class="bg-mint bdr rounded-[26px] p-5 flex flex-col justify-between min-h-[162px]">
               <div class="flex items-center justify-between gap-2">
                 <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-circle-btn text-[11px] font-bold text-ink">
                   <span :class="alFocusRem > 0 ? 'bg-emerald-500' : 'bg-neutral-400'" class="w-1.5 h-1.5 rounded-full"></span>
@@ -295,14 +295,14 @@
                      x-text="alFocusRem > 0 ? (state.locks.al_focus_source || 'A/L Study Video') : (state.focus_blocked_apps.length + ' apps · ' + state.focus_blocked_sites.length + ' sites guarded')"></p>
                   <h3 class="text-xl font-bold text-ink mt-0.5">A/L Study Mode</h3>
                 </div>
-                <span class="w-10 h-10 rounded-full bg-circle-btn flex items-center justify-center shrink-0 text-ink shadow-sm">
-                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 17 17 7M7 7h10v10"/></svg>
-                </span>
+                <button @click="tab = 'rules'" title="View Guarded Apps & Sites" class="px-3 py-1.5 rounded-full bg-circle-btn text-[11px] font-bold text-ink shadow-sm hover:opacity-85 transition shrink-0">
+                  Rules
+                </button>
               </div>
             </div>
 
             <!-- Card 2: Blush Pink — App Lock Rules -->
-            <div @click="tab = 'rules'" class="cursor-pointer bg-blush bdr rounded-[26px] p-5 flex flex-col justify-between min-h-[162px] hover:-translate-y-0.5 transition">
+            <div class="bg-blush bdr rounded-[26px] p-5 flex flex-col justify-between min-h-[162px]">
               <div class="flex items-center justify-between gap-2">
                 <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-circle-btn text-[11px] font-bold text-ink">
                   <span :class="appFocusRem > 0 ? 'bg-rose-500' : 'bg-neutral-400'" class="w-1.5 h-1.5 rounded-full"></span>
@@ -317,9 +317,9 @@
                      x-text="appFocusRem > 0 ? ('Triggered by ' + (state.locks.app_focus_source || 'App Rule')) : (state.app_triggers.length ? state.app_triggers.map(r => r.process_name).slice(0,2).join(', ') : 'Add an app trigger rule')"></p>
                   <h3 class="text-xl font-bold text-ink mt-0.5">App Focus Lock</h3>
                 </div>
-                <span class="w-10 h-10 rounded-full bg-circle-btn flex items-center justify-center shrink-0 text-ink shadow-sm">
-                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M7 17 17 7M7 7h10v10"/></svg>
-                </span>
+                <button @click="tab = 'rules'" class="px-3 py-1.5 rounded-full bg-circle-btn text-[11px] font-bold text-ink shadow-sm hover:opacity-85 transition shrink-0">
+                  Manage
+                </button>
               </div>
             </div>
           </div>

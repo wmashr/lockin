@@ -57,19 +57,10 @@ class LockInMonitorService : Service() {
             onFlippedFaceDown = {
                 scope.launch {
                     val st = app.repository.state.value
-                    if (!st.paperModes.flipToFocusEnabled) return@launch
-                    val active = st.activePaperSession
-                    if (active == null) {
-                        val durSecs = (st.paperModes.defaultPaperDurationMinutes.coerceIn(5, 600)) * 60L
-                        app.repository.startPaperSession(
-                            subject = "physics",
-                            note = "Flip Paper (${LockEngine.formatHm(durSecs)})",
-                            alsoLockApps = true,
-                            startedByFlip = true,
-                            fixedDurationSecs = durSecs,
-                        )
-                    } else if (active.paused || active.unflippedAtEpochSec > 0L) {
-                        // Flipping back down resumes and locks in (unflipped time + 5m) penalty!
+                    val active = st.activePaperSession ?: return@launch
+                    // NEVER auto-start a paper session! Only respond when user explicitly started Flip Paper.
+                    if (!active.startedByFlip) return@launch
+                    if (active.awaitingInitialFlip || active.paused || active.unflippedAtEpochSec > 0L) {
                         app.repository.resumePaperFromUnflip()
                     }
                 }
@@ -78,7 +69,7 @@ class LockInMonitorService : Service() {
                 scope.launch {
                     val st = app.repository.state.value
                     val active = st.activePaperSession ?: return@launch
-                    if (st.paperModes.flipToFocusEnabled && active.unflippedAtEpochSec == 0L) {
+                    if (active.startedByFlip && !active.awaitingInitialFlip && active.unflippedAtEpochSec == 0L) {
                         // Unflipping adds +5m penalty immediately + starts counting unflipped time!
                         app.repository.markPaperUnflipped()
                     }
@@ -107,14 +98,15 @@ class LockInMonitorService : Service() {
                 val now = LockEngine.nowEpochSec()
                 val state = repo.state.value
 
-                // 0. Manage Flip-to-Focus & Optional On-Device Desk Presence Camera
-                if (state.paperModes.flipToFocusEnabled) {
+                // 0. Flip sensor ONLY runs while an explicit Flip Paper session is active (NEVER auto-starts randomly!)
+                val flipSessionActive = state.activePaperSession != null && state.activePaperSession.startedByFlip
+                if (flipSessionActive) {
                     flipController?.start()
                 } else {
                     flipController?.stop()
                 }
 
-                val paperRunning = state.activePaperSession != null && !state.activePaperSession.paused
+                val paperRunning = state.activePaperSession != null && !state.activePaperSession.paused && !state.activePaperSession.awaitingInitialFlip
                 if (paperRunning && state.paperModes.deskCameraPresenceEnabled) {
                     deskCameraMonitor?.start()
                 } else if (state.activePaperSession == null || !state.paperModes.deskCameraPresenceEnabled) {
@@ -122,7 +114,7 @@ class LockInMonitorService : Service() {
                 }
 
                 // Tick active Paper Study timer + 30-min Honest Check-In chime
-                if (state.activePaperSession != null) {
+                if (state.activePaperSession != null && !state.activePaperSession.awaitingInitialFlip) {
                     val present = deskCameraMonitor?.studentPresent?.value ?: true
                     val fireChime = repo.tickActivePaperSession(now, deskPresenceOk = present)
                     if (fireChime) {
@@ -133,7 +125,7 @@ class LockInMonitorService : Service() {
                 // 1. Periodic Windows LAN Auto-Sync (every ~4.5s when enabled & not Standalone)
                 if (state.windowsSync.enabled && state.windowsSync.syncMode != SyncMode.STANDALONE) {
                     if (tick % 3L == 0L) {
-                        val allowDiscovery = tick % 12L == 0L
+                        val allowDiscovery = !state.windowsSnapshot.connected && (tick % 9L == 0L)
                         runCatching { syncClient.syncOnce(allowDiscoveryFallback = allowDiscovery) }
                     }
                 }

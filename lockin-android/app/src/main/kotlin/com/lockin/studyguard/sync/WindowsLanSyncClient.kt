@@ -40,10 +40,14 @@ class WindowsLanSyncClient(
     private val repository: LockInRepository,
 ) {
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(2500, TimeUnit.MILLISECONDS)
-        .readTimeout(3500, TimeUnit.MILLISECONDS)
-        .writeTimeout(2500, TimeUnit.MILLISECONDS)
+        .connectTimeout(3500, TimeUnit.MILLISECONDS)
+        .readTimeout(4500, TimeUnit.MILLISECONDS)
+        .writeTimeout(3500, TimeUnit.MILLISECONDS)
+        .retryOnConnectionFailure(true)
         .build()
+
+    @Volatile
+    private var consecutiveFailures = 0
 
     private val _discoveredPcs = MutableStateFlow<List<DiscoveredWindowsPc>>(emptyList())
     val discoveredPcs: StateFlow<List<DiscoveredWindowsPc>> = _discoveredPcs.asStateFlow()
@@ -101,7 +105,6 @@ class WindowsLanSyncClient(
                 // Ignore network errors when offline
             } finally {
                 runCatching { lock?.release() }
-                _scanning.value = false
             }
 
             // If UDP broadcast was blocked by the Wi-Fi router/firewall, run a fast parallel /24 HTTP probe!
@@ -125,6 +128,7 @@ class WindowsLanSyncClient(
             }
             val list = merged.values.sortedByDescending { it.lastSeenMs }
             _discoveredPcs.value = list
+            _scanning.value = false
             list
         }
 
@@ -331,17 +335,22 @@ class WindowsLanSyncClient(
                 }
             }
             repository.pendingBlockedAttemptsForWindows = 0L
+            consecutiveFailures = 0
             parseAndApplyCompanionResponse(responseText, host)
             true
         } catch (e: Exception) {
-            val prev = repository.state.value.windowsSnapshot
-            if (prev.connected) {
-                repository.applyWindowsSyncSnapshot(
-                    prev.copy(
-                        connected = false,
-                        errorMessage = e.message ?: "Windows PC offline",
+            consecutiveFailures += 1
+            // Tolerate a single transient Wi-Fi blip before marking PC offline!
+            if (consecutiveFailures >= 2) {
+                val prev = repository.state.value.windowsSnapshot
+                if (prev.connected) {
+                    repository.applyWindowsSyncSnapshot(
+                        prev.copy(
+                            connected = false,
+                            errorMessage = e.message ?: "Windows PC offline",
+                        )
                     )
-                )
+                }
             }
             false
         }
@@ -601,18 +610,30 @@ class WindowsLanSyncClient(
 
     private fun getLocalWifiIpv4(): String? {
         return runCatching {
+            val preferred = mutableListOf<String>()
+            val fallback = mutableListOf<String>()
             val interfaces = NetworkInterface.getNetworkInterfaces()
             while (interfaces.hasMoreElements()) {
                 val iface = interfaces.nextElement()
                 if (iface.isLoopback || !iface.isUp) continue
+                val name = iface.name.lowercase()
+                // Ignore cellular & VPN tunnels so we only scan real local Wi-Fi / hotspot LAN!
+                if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("pdp") ||
+                    name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("dummy")
+                ) continue
                 for (addr in iface.interfaceAddresses) {
                     val a = addr.address
                     if (a is Inet4Address && !a.isLoopbackAddress && a.isSiteLocalAddress) {
-                        return@runCatching a.hostAddress
+                        val ip = a.hostAddress ?: continue
+                        if (name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("wifi") || name.startsWith("eth")) {
+                            preferred.add(ip)
+                        } else {
+                            fallback.add(ip)
+                        }
                     }
                 }
             }
-            null
+            preferred.firstOrNull() ?: fallback.firstOrNull()
         }.getOrNull()
     }
 

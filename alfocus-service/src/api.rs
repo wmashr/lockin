@@ -1173,7 +1173,7 @@ fn build_state_response(state: &AppState, ctx: &SharedContext, now: u64) -> Stat
         .unwrap_or((None, 0));
     StateResponse {
         now,
-        service_version: "1.8.6",
+        service_version: "1.8.7",
         lan_ip: detect_primary_lan_ip(),
         companion_device: comp_dev,
         companion_last_seen: comp_seen,

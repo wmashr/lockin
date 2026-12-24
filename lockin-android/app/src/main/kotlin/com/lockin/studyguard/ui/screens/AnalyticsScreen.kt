@@ -102,6 +102,7 @@ fun AnalyticsScreen(
     onToggleDeductDistractions: (Boolean) -> Unit,
     onUpdatePaperModes: ((PaperModesConfig) -> PaperModesConfig) -> Unit,
     onStartPaperTimer: (String, String, Int) -> Unit,
+    onStartFlipPaperTimer: (String, String, Int) -> Unit,
     onPausePaperTimer: () -> Unit,
     onResumePaperTimer: () -> Unit,
     onCheckInPaperTimer: () -> Unit,
@@ -572,6 +573,7 @@ fun AnalyticsScreen(
                         ) {
                             Text(
                                 text = when {
+                                    activePaper.awaitingInitialFlip -> "FLIP PAPER ARMED · PLACE FACE-DOWN"
                                     isUnflippedNow -> "UNFLIPPED · PENALTY RUNNING"
                                     activePaper.paused -> "PAUSED · ${LockEngine.formatHm(activePaper.targetDurationSecs).uppercase()} PAPER"
                                     else -> "${LockEngine.formatHm(activePaper.targetDurationSecs).uppercase()} PAPER LIVE · ${activePaper.subject.replace("_", " ").uppercase()}"
@@ -597,10 +599,16 @@ fun AnalyticsScreen(
                                 style = TextStyle(fontFeatureSettings = "tnum"),
                             )
                             Text(
-                                text = if (totalPenalty > 0L)
-                                    "Remaining ($targetLbl + ${LockEngine.formatDuration(totalPenalty)} unflip penalty · ${activePaper.unflipCount} unflip${if (activePaper.unflipCount == 1) "" else "s"})"
-                                else
-                                    "Remaining out of $targetLbl paper · Keep face-down to stay locked",
+                                text = when {
+                                    activePaper.awaitingInitialFlip ->
+                                        "Flip your device face-down on your desk to start the $targetLbl countdown (or tap Start Now)."
+                                    totalPenalty > 0L ->
+                                        "Remaining ($targetLbl + ${LockEngine.formatDuration(totalPenalty)} unflip penalty · ${activePaper.unflipCount} unflip${if (activePaper.unflipCount == 1) "" else "s"})"
+                                    activePaper.startedByFlip ->
+                                        "Remaining out of $targetLbl Flip Paper · Unflipping adds unflipped time + 5m"
+                                    else ->
+                                        "Remaining out of $targetLbl Paper Timer · Distracting apps locked"
+                                },
                                 color = palette.ink.copy(alpha = 0.72f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -778,7 +786,14 @@ fun AnalyticsScreen(
                             ),
                         )
                         Text("m", color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(4.dp))
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Button(
                             onClick = {
                                 onStartPaperTimer(paperSubject, paperNote, chosenMins)
@@ -789,7 +804,17 @@ fun AnalyticsScreen(
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Start ${LockEngine.formatHm(chosenMins * 60L)}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Start Timer (${LockEngine.formatHm(chosenMins * 60L)})", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onStartFlipPaperTimer(paperSubject, paperNote, chosenMins)
+                                paperNote = ""
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, palette.ink.copy(alpha = 0.35f)),
+                        ) {
+                            Text("Start Flip Paper", color = palette.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -821,7 +846,7 @@ fun AnalyticsScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                // Smart Paper Study Modes (Flip-to-Focus, 30m Honest Check-In, Desk Camera Presence)
+                // Optional Paper Session Guards (ONLY active when you explicitly start a Paper session!)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -832,20 +857,14 @@ fun AnalyticsScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     CompactModeSwitch(
-                        title = "Flip-to-Focus (Paper Lock)",
-                        subtitle = "Flip face-down for your chosen paper duration (${LockEngine.formatHm(modes.defaultPaperDurationMinutes * 60L)}). Unflipping adds unflipped time + 5 min penalty",
-                        checked = modes.flipToFocusEnabled,
-                        onCheckedChange = { v -> onUpdatePaperModes { it.copy(flipToFocusEnabled = v) } },
-                    )
-                    CompactModeSwitch(
                         title = "30m Honest Check-In Chime",
-                        subtitle = "Gentle chime every 30m; auto-pauses & trims tail if missed",
+                        subtitle = "Gentle chime every 30m during an active paper; pauses if missed",
                         checked = modes.honestCheckInEnabled,
                         onCheckedChange = { v -> onUpdatePaperModes { it.copy(honestCheckInEnabled = v) } },
                     )
                     CompactModeSwitch(
                         title = "On-Device Desk Camera Presence",
-                        subtitle = "100% local face check (0 video saved); pauses if away > 2m",
+                        subtitle = "Optional local face check during active paper (0 video saved)",
                         checked = modes.deskCameraPresenceEnabled,
                         onCheckedChange = { want ->
                             if (want) {

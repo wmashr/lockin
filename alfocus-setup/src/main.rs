@@ -60,7 +60,7 @@ fn relaunch_as_admin() {
 
 fn main() {
     println!("==============================================");
-    println!("            LockIn — Setup v1.8.6             ");
+    println!("            LockIn — Setup v1.8.7             ");
     println!("   Combined Maths • Physics • ICT Edition     ");
     println!("==============================================\n");
 

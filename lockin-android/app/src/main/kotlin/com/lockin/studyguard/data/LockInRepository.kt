@@ -66,7 +66,11 @@ class LockInRepository(private val context: Context) {
             val raw = prefs[stateKey]
             if (!raw.isNullOrBlank()) {
                 runCatching {
-                    _state.value = json.decodeFromString<LockInState>(raw)
+                    val loaded = json.decodeFromString<LockInState>(raw)
+                    // Clear legacy always-on flipToFocusEnabled so the sensor NEVER auto-starts paper mode randomly
+                    _state.value = loaded.copy(
+                        paperModes = loaded.paperModes.copy(flipToFocusEnabled = false)
+                    )
                 }
             }
             initialized = true
@@ -479,10 +483,11 @@ class LockInRepository(private val context: Context) {
                     unflippedAtEpochSec = 0L,
                     lastTickEpochSec = now,
                     lastCheckInEpochSec = now,
-                    paused = false,
-                    pauseReason = "",
+                    paused = startedByFlip,
+                    pauseReason = if (startedByFlip) "Place device face-down on desk to start" else "",
                     checkInPendingSince = 0L,
                     startedByFlip = startedByFlip,
+                    awaitingInitialFlip = startedByFlip,
                 )
             )
             if (alsoLockApps) {
@@ -542,7 +547,7 @@ class LockInRepository(private val context: Context) {
         val now = LockEngine.nowEpochSec()
         update { st ->
             val active = st.activePaperSession ?: return@update st
-            val unflipElapsed = if (active.unflippedAtEpochSec > 0L) {
+            val unflipElapsed = if (!active.awaitingInitialFlip && active.unflippedAtEpochSec > 0L) {
                 (now - active.unflippedAtEpochSec).coerceIn(0L, 4 * 3600L)
             } else {
                 0L
@@ -557,6 +562,7 @@ class LockInRepository(private val context: Context) {
                     penaltySecs = active.penaltySecs + unflipElapsed,
                     unflippedAtEpochSec = 0L,
                     paused = false,
+                    awaitingInitialFlip = false,
                     pauseReason = "",
                     lastTickEpochSec = now,
                     lastCheckInEpochSec = now,
@@ -757,17 +763,47 @@ class LockInRepository(private val context: Context) {
         snapshot: SyncedWindowsSnapshot,
         syncedQuotes: List<String>? = null,
     ) {
-        update { st ->
+        ensureLoaded()
+        mutex.withLock {
+            val st = _state.value
+            val prevSnap = st.windowsSnapshot
             var next = st.copy(windowsSnapshot = snapshot)
+            var persistedFieldChanged = (prevSnap.connected != snapshot.connected) ||
+                (prevSnap.windowsRules != snapshot.windowsRules) ||
+                (prevSnap.windowsFocusBlockedApps != snapshot.windowsFocusBlockedApps)
+
             if (st.windowsSync.syncQuotesAndExamDate) {
-                if (snapshot.windowsExamDate.matches(Regex("""\d{4}-\d{2}-\d{2}"""))) {
+                if (snapshot.windowsExamDate.matches(Regex("""\d{4}-\d{2}-\d{2}""")) &&
+                    snapshot.windowsExamDate != st.examDate
+                ) {
                     next = next.copy(examDate = snapshot.windowsExamDate)
+                    persistedFieldChanged = true
                 }
-                if (!syncedQuotes.isNullOrEmpty()) {
+                if (!syncedQuotes.isNullOrEmpty() && syncedQuotes != st.customQuotes) {
                     next = next.copy(customQuotes = syncedQuotes)
+                    persistedFieldChanged = true
                 }
             }
-            next
+
+            // Avoid emitting identical state or rewriting DataStore on every 4.5s heartbeat
+            val meaningfulUiChange = persistedFieldChanged ||
+                prevSnap.hostname != snapshot.hostname ||
+                prevSnap.appFocusActive != snapshot.appFocusActive ||
+                prevSnap.appFocusUntil != snapshot.appFocusUntil ||
+                prevSnap.alFocusActive != snapshot.alFocusActive ||
+                prevSnap.alFocusUntil != snapshot.alFocusUntil ||
+                prevSnap.mealBreakActive != snapshot.mealBreakActive ||
+                prevSnap.mealBreakUntil != snapshot.mealBreakUntil ||
+                prevSnap.activeBlockedTargets != snapshot.activeBlockedTargets ||
+                prevSnap.errorMessage != snapshot.errorMessage
+
+            if (meaningfulUiChange) {
+                _state.value = next
+            }
+            if (persistedFieldChanged) {
+                val encoded = json.encodeToString(next)
+                context.lockInDataStore.edit { it[stateKey] = encoded }
+            }
         }
     }
 

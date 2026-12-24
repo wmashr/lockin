@@ -12,8 +12,8 @@ android {
     applicationId = "com.lockin.studyguard"
     minSdk = 26
     targetSdk = 36
-    versionCode = 185
-    versionName = "1.8.5"
+    versionCode = 187
+    versionName = "1.8.7"
   }
 
   buildTypes {

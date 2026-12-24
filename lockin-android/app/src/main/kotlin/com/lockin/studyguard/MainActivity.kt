@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshPermissions()
+        viewModel.onAppResumed()
     }
 }
 
@@ -339,6 +339,11 @@ private fun ActiveTabContent(
             appLabelFor = { viewModel.appLabelFor(it) },
             onNavigate = onNavigate,
             onQuickStartAlFocus = { mins -> viewModel.startQuickAlFocus(mins) },
+            onSyncNow = { viewModel.syncWindowsNow() },
+            onScanPcs = { viewModel.scanWindowsPcs() },
+            onPausePaper = { viewModel.pausePaperSession() },
+            onResumePaper = { viewModel.resumePaperSession() },
+            onCancelPaper = { viewModel.cancelPaperSession() },
         )
         LockInTab.RULES -> RulesScreen(
             state = state,
@@ -369,7 +374,8 @@ private fun ActiveTabContent(
             onRunAiReview = { viewModel.runAiReview(it) },
             onToggleDeductDistractions = { viewModel.setDeductDistractionTime(it) },
             onUpdatePaperModes = { viewModel.updatePaperModes(it) },
-            onStartPaperTimer = { subj, note, mins -> viewModel.startPaperSession(subj, note, mins) },
+            onStartPaperTimer = { subj, note, mins -> viewModel.startPaperSession(subj, note, mins, flipMode = false) },
+            onStartFlipPaperTimer = { subj, note, mins -> viewModel.startPaperSession(subj, note, mins, flipMode = true) },
             onPausePaperTimer = { viewModel.pausePaperSession() },
             onResumePaperTimer = { viewModel.resumePaperSession() },
             onCheckInPaperTimer = { viewModel.checkInPaperSession() },
@@ -514,16 +520,21 @@ private fun TopHeaderBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f, fill = false),
+            ) {
                 if (isCompact) {
-                    LockInBrandLogo(size = 34.dp)
+                    LockInBrandLogo(size = 32.dp)
                 }
                 Text(
                     text = title,
                     color = palette.ink,
-                    fontSize = if (isCompact) 22.sp else 28.sp,
+                    fontSize = if (isCompact) 20.sp else 28.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp,
+                    letterSpacing = (-0.4).sp,
+                    maxLines = 1,
                 )
                 if (!isCompact) {
                     Box(modifier = Modifier.clickable(onClick = onClickSyncStatus)) {
@@ -556,28 +567,28 @@ private fun TopHeaderBar(
                         Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.muted, modifier = Modifier.size(16.dp))
                         Text("Search apps to block...", color = palette.muted, fontSize = 12.sp)
                     }
-                }
 
-                // Meal Break Pill
-                val mealEnabled = mealBreakRem > 0L || mealBreaksLeft > 0
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (mealBreakRem > 0L) palette.emerald else palette.card)
-                        .border(1.dp, palette.border, CircleShape)
-                        .clickable(enabled = mealEnabled, onClick = onToggleMealBreak)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                ) {
-                    Text(
-                        text = when {
-                            mealBreakRem > 0L -> "Break ${LockEngine.formatDuration(mealBreakRem)} · End"
-                            mealBreaksLeft > 0 -> "Meal Break 20m ($mealBreaksLeft/3)"
-                            else -> "Breaks Used (0/3)"
-                        },
-                        color = if (mealBreakRem > 0L) Color.White else palette.ink,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    // Meal Break Pill (Tablet row)
+                    val mealEnabled = mealBreakRem > 0L || mealBreaksLeft > 0
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (mealBreakRem > 0L) palette.emerald else palette.card)
+                            .border(1.dp, palette.border, CircleShape)
+                            .clickable(enabled = mealEnabled, onClick = onToggleMealBreak)
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            text = when {
+                                mealBreakRem > 0L -> "Break ${LockEngine.formatDuration(mealBreakRem)} · End"
+                                mealBreaksLeft > 0 -> "Meal Break 20m ($mealBreaksLeft/3)"
+                                else -> "Breaks Used (0/3)"
+                            },
+                            color = if (mealBreakRem > 0L) Color.White else palette.ink,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
 
                 // Theme Pill
@@ -587,7 +598,7 @@ private fun TopHeaderBar(
                         .background(palette.card)
                         .border(1.dp, palette.border, CircleShape)
                         .clickable(onClick = onToggleDark)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
@@ -595,11 +606,50 @@ private fun TopHeaderBar(
                         imageVector = if (darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                         contentDescription = null,
                         tint = palette.ink,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                     if (!isCompact) {
                         Text(if (darkMode) "Light" else "Dark", color = palette.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
+                }
+            }
+        }
+
+        // Clean compact second row on phones: Connection status + Meal Break (never squished!)
+        if (isCompact) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.clickable(onClick = onClickSyncStatus)) {
+                    StatusDotPill(
+                        text = connLabel,
+                        dotColor = connColor,
+                        backgroundColor = palette.card,
+                        textColor = palette.ink,
+                    )
+                }
+
+                val mealEnabled = mealBreakRem > 0L || mealBreaksLeft > 0
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (mealBreakRem > 0L) palette.emerald else palette.card)
+                        .border(1.dp, palette.border, CircleShape)
+                        .clickable(enabled = mealEnabled, onClick = onToggleMealBreak)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = when {
+                            mealBreakRem > 0L -> "Break ${LockEngine.formatDuration(mealBreakRem)} · End"
+                            mealBreaksLeft > 0 -> "Break 20m ($mealBreaksLeft/3)"
+                            else -> "0/3 Breaks"
+                        },
+                        color = if (mealBreakRem > 0L) Color.White else palette.ink,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         }
@@ -616,7 +666,7 @@ private fun PhoneBottomNavBar(
         Triple(LockInTab.HOME, "Home", Icons.Rounded.GridView),
         Triple(LockInTab.RULES, "Rules", Icons.Rounded.Shield),
         Triple(LockInTab.ANALYTICS, "Stats", Icons.Rounded.CalendarMonth),
-        Triple(LockInTab.SYNC_SETTINGS, "Sync", Icons.Rounded.Settings),
+        Triple(LockInTab.SYNC_SETTINGS, "Connect", Icons.Rounded.Settings),
     )
     Row(
         modifier = Modifier

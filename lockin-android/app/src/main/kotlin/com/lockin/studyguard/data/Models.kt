@@ -91,16 +91,17 @@ data class ActivePaperSession(
     val pauseReason: String = "",
     val checkInPendingSince: Long = 0L,   // Non-zero when 30-min check-in chime fired
     val startedByFlip: Boolean = false,
+    val awaitingInitialFlip: Boolean = false,
 ) {
-    /** Total required seconds including fixed 2h target + all (unflipped + 5m) penalties */
+    /** Total required seconds including chosen paper target + all (unflipped + 5m) penalties */
     fun totalRequiredSecs(nowSec: Long): Long {
         val liveUnflip = if (unflippedAtEpochSec > 0L) (nowSec - unflippedAtEpochSec).coerceAtLeast(0L) else 0L
         return targetDurationSecs + penaltySecs + liveUnflip
     }
 
-    /** Remaining countdown seconds until the fixed 2-hour paper is complete */
+    /** Remaining countdown seconds until the paper is complete */
     fun remainingSecs(nowSec: Long): Long {
-        val liveAccum = if (!paused && unflippedAtEpochSec == 0L) {
+        val liveAccum = if (!paused && !awaitingInitialFlip && unflippedAtEpochSec == 0L) {
             (nowSec - lastTickEpochSec).coerceIn(0L, 60L)
         } else {
             0L

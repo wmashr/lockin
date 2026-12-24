@@ -77,19 +77,19 @@ fun SyncSettingsScreen(
 ) {
     val palette = LocalLockInPalette.current
 
-    var manualIp by remember(state.windowsSync.savedHost) {
+    var manualIp by remember {
         mutableStateOf(
             if (state.windowsSync.savedHost.isNotBlank()) "${state.windowsSync.savedHost}:${state.windowsSync.savedPort}"
             else ""
         )
     }
 
-    var alEnabled by remember(state.alStudy.enabled) { mutableStateOf(state.alStudy.enabled) }
-    var blockShorts by remember(state.alStudy.blockShorts) { mutableStateOf(state.alStudy.blockShorts) }
-    var detectYtAl by remember(state.alStudy.detectYoutubeAlVideos) { mutableStateOf(state.alStudy.detectYoutubeAlVideos) }
-    var alDurationStr by remember(state.alStudy.durationMinutes) { mutableStateOf(state.alStudy.durationMinutes.toString()) }
-    var geminiKey by remember(state.alStudy.geminiApiKey) { mutableStateOf(state.alStudy.geminiApiKey) }
-    var quotesDraft by remember(state.customQuotes) { mutableStateOf(state.customQuotes.joinToString("\n")) }
+    var alEnabled by remember { mutableStateOf(state.alStudy.enabled) }
+    var blockShorts by remember { mutableStateOf(state.alStudy.blockShorts) }
+    var detectYtAl by remember { mutableStateOf(state.alStudy.detectYoutubeAlVideos) }
+    var alDurationStr by remember { mutableStateOf(state.alStudy.durationMinutes.toString()) }
+    var geminiKey by remember { mutableStateOf(state.alStudy.geminiApiKey) }
+    var quotesDraft by remember { mutableStateOf(state.customQuotes.joinToString("\n")) }
 
     val windowsSyncCard: @Composable (Modifier) -> Unit = { mod ->
         BentoCard(modifier = mod, cornerRadius = 28.dp) {

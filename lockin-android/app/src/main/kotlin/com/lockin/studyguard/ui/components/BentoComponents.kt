@@ -166,12 +166,12 @@ fun KpiPastelTile(
     title: String,
     value: String,
     backgroundColor: Color,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalLockInPalette.current
     BentoCard(
-        modifier = modifier.heightIn(min = 112.dp),
+        modifier = modifier.heightIn(min = 104.dp),
         containerColor = backgroundColor,
         cornerRadius = 24.dp,
         onClick = onClick,
@@ -182,7 +182,7 @@ fun KpiPastelTile(
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -191,12 +191,14 @@ fun KpiPastelTile(
             Text(
                 text = value,
                 color = palette.ink,
-                fontSize = 26.sp,
+                fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold,
                 style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                 maxLines = 1,
             )
-            CircleArrowBadge(size = 32.dp, iconSize = 14.dp)
+            if (onClick != null) {
+                CircleArrowBadge(size = 30.dp, iconSize = 14.dp)
+            }
         }
     }
 }

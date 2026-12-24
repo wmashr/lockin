@@ -52,11 +52,11 @@ Instead of harshly killing apps or breaking pages with ugly DNS errors, LockIn a
 
 ## Quick Setup (Windows 10 / 11)
 
-### 1. Download the All-in-One Windows ZIP & Android APK (v1.8.6)
-1. **Windows:** Download **[`LockIn-v1.8.6-Windows.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-v1.8.6-Windows.zip)** from [Releases](../../releases) — extract and run `ALFocus-Setup.exe` as Administrator.
-2. **Android (Tablet & Phone):** Download **[`LockIn-Android-v1.8.6.apk`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Android-v1.8.6.apk)**, install it, grant Accessibility & Usage access, and tap **Auto-Find PC** on the same Wi-Fi (or switch to Standalone Mode).
+### 1. Download the All-in-One Windows ZIP & Android APK (v1.8.7)
+1. **Windows:** Download **[`LockIn-v1.8.7-Windows.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-v1.8.7-Windows.zip)** from [Releases](../../releases) — extract and run `ALFocus-Setup.exe` as Administrator.
+2. **Android (Tablet & Phone):** Download **[`LockIn-Android-v1.8.7.apk`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Android-v1.8.7.apk)**, install it, grant Accessibility & Usage access, and tap **Auto-Find PC** on the same Wi-Fi (or switch to Standalone Mode).
 
-*(Need only the browser extension? Download **[`LockIn-Extension-v1.8.6.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Extension-v1.8.6.zip)** directly.)*
+*(Need only the browser extension? Download **[`LockIn-Extension-v1.8.7.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Extension-v1.8.7.zip)** directly.)*
 
 ### 2. Load the Chrome / Brave / Edge Extension
 1. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
