@@ -251,10 +251,20 @@ async function saveLocalFallback(fallback) {
   await chrome.storage.local.set({ fallbackState: fallback });
 }
 
+function localTodayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function buildSyntheticResp(st) {
   const now = nowSecs();
+  const today = localTodayKey();
   const mealRem = Math.max(0, (st.meal_break?.active_until || 0) - now);
   const mealActive = mealRem > 0;
+  const mealLeft = st.meal_break?.date === today ? Math.max(0, 3 - (st.meal_break?.used_today || 0)) : 3;
+  const bypassRem = Math.max(0, (st.discipline_bypass?.active_until || 0) - now);
+  const bypassActive = bypassRem > 0 || mealActive;
+  const bypassesLeft = st.discipline_bypass?.date === today ? Math.max(0, 2 - (st.discipline_bypass?.used_today || 0)) : 2;
   let maxAppUntil = st.locks?.app_focus_until || 0;
   for (const r of st.app_triggers || []) {
     if (r.enabled !== false && (r.active_until || 0) > maxAppUntil) {
@@ -293,6 +303,10 @@ function buildSyntheticResp(st) {
     al_focus_remaining_secs: alRem,
     meal_break_active: mealActive,
     meal_break_remaining_secs: mealRem,
+    meal_breaks_left_today: mealLeft,
+    discipline_bypass_active: bypassActive,
+    discipline_bypass_remaining_secs: bypassRem,
+    discipline_bypasses_left_today: bypassesLeft,
     state: st
   };
 }
@@ -556,9 +570,85 @@ async function triggerAlStudyLock(title, channel) {
   return synthetic;
 }
 
+async function notifyYouTubeDisciplineChanged() {
+  try {
+    const tabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" });
+    for (const t of tabs) {
+      if (t.id) {
+        chrome.tabs.sendMessage(t.id, { type: "RECHECK_VIDEO_DISCIPLINE" }).catch(() => {});
+      }
+    }
+  } catch (_) {}
+}
+
+function evalLocalVideoDiscipline(fallback, videoId, title, durationSecs, completed, recordPause, now) {
+  fallback.video_discipline = fallback.video_discipline || {};
+  const today = localTodayKey();
+  const bypassRem = Math.max(0, (fallback.discipline_bypass?.active_until || 0) - now);
+  const mealActive = (fallback.meal_break?.active_until || 0) > now;
+  const bypass = bypassRem > 0 || mealActive;
+  const bypassesLeft = fallback.discipline_bypass?.date === today
+    ? Math.max(0, 2 - (fallback.discipline_bypass?.used_today || 0))
+    : 2;
+
+  const effDur = (durationSecs >= 60 && durationSecs <= 12 * 3600) ? Math.floor(durationSecs) : 2 * 3600;
+  let rec = fallback.video_discipline[videoId];
+  if (!rec) {
+    rec = {
+      video_id: videoId,
+      title: (title || "").slice(0, 100),
+      started_at: now,
+      duration_secs: effDur,
+      window_until: now + effDur + 3600,
+      lockout_until: 0,
+      pauses_used: 0,
+      completed: false
+    };
+    fallback.video_discipline[videoId] = rec;
+  }
+  if (title) rec.title = title.slice(0, 100);
+  if (durationSecs >= 60 && rec.duration_secs !== effDur && rec.lockout_until === 0 && !rec.completed) {
+    rec.duration_secs = effDur;
+    rec.window_until = rec.started_at + effDur + 3600;
+  }
+  if (completed) {
+    rec.completed = true;
+    rec.lockout_until = 0;
+  } else if (rec.lockout_until > 0 && now >= rec.lockout_until) {
+    rec.started_at = now;
+    rec.window_until = now + effDur + 3600;
+    rec.lockout_until = 0;
+    rec.pauses_used = 0;
+    rec.completed = false;
+  } else if (!bypass && !rec.completed && rec.lockout_until === 0 && rec.window_until > 0 && now > rec.window_until) {
+    rec.lockout_until = now + 3 * 3600;
+  }
+  if (recordPause && !bypass && rec.pauses_used < 5) {
+    rec.pauses_used += 1;
+  }
+  return {
+    now,
+    video_id: rec.video_id,
+    started_at: rec.started_at,
+    duration_secs: rec.duration_secs,
+    window_until: rec.window_until,
+    window_remaining_secs: Math.max(0, rec.window_until - now),
+    lockout_until: rec.lockout_until,
+    lockout_remaining_secs: Math.max(0, rec.lockout_until - now),
+    locked: !bypass && rec.lockout_until > now,
+    pauses_used: rec.pauses_used,
+    max_pauses: 5,
+    pause_locked: !bypass && rec.pauses_used >= 5,
+    completed: rec.completed,
+    bypass_active: bypass,
+    bypass_remaining_secs: bypassRem,
+    bypasses_left_today: bypassesLeft
+  };
+}
+
 async function handleCheckYouTubeVideo(msg) {
-  let resp = await ensureCorpus100kLoaded();
-syncWithService(true);
+  await ensureCorpus100kLoaded();
+  let resp = await syncWithService(true);
   if (resp.meal_break_active || (resp.state?.meal_break?.active_until || 0) > nowSecs()) {
     return { action: "ALLOW_NORMAL", alFocusActive: false };
   }
@@ -716,9 +806,97 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           body: "{}"
         }).catch(() => {});
         sendResponse({ ok: true });
+      } else if (msg.type === "VIDEO_DISCIPLINE_CHECK" || msg.type === "VIDEO_DISCIPLINE_PAUSE") {
+        const isPause = msg.type === "VIDEO_DISCIPLINE_PAUSE";
+        const endpoint = isPause ? "/api/video-discipline/pause" : "/api/video-discipline/check";
+        const payload = isPause
+          ? {
+              video_id: msg.videoId || "",
+              title: msg.title || "",
+              duration_secs: Math.max(0, Math.floor(Number(msg.durationSecs) || 0))
+            }
+          : {
+              video_id: msg.videoId || "",
+              title: msg.title || "",
+              duration_secs: Math.max(0, Math.floor(Number(msg.durationSecs) || 0)),
+              completed: Boolean(msg.completed)
+            };
+        try {
+          const r = await fetch(`${SERVICE_BASE}${endpoint}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          if (r.ok) {
+            const data = await r.json();
+            sendResponse({ ok: true, data });
+            return;
+          }
+        } catch (_) {}
+        const { fallback } = await getLocalFallback();
+        const data = evalLocalVideoDiscipline(
+          fallback,
+          payload.video_id,
+          payload.title,
+          payload.duration_secs,
+          Boolean(msg.completed),
+          isPause,
+          nowSecs()
+        );
+        await saveLocalFallback(fallback);
+        sendResponse({ ok: true, data });
+      } else if (msg.type === "DISCIPLINE_BYPASS_START" || msg.type === "DISCIPLINE_BYPASS_END") {
+        const isStart = msg.type === "DISCIPLINE_BYPASS_START";
+        const endpoint = isStart ? "/api/video-discipline/bypass/start" : "/api/video-discipline/bypass/end";
+        try {
+          const r = await fetch(`${SERVICE_BASE}${endpoint}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}"
+          });
+          const j = await r.json();
+          if (!r.ok) {
+            sendResponse({ ok: false, error: j.error || "Failed" });
+            return;
+          }
+          cachedServiceResp = j;
+          lastSyncMs = Date.now();
+          await saveLocalFallback(j.state);
+          await notifyYouTubeDisciplineChanged();
+          sendResponse({ ok: true, data: j });
+          return;
+        } catch (_) {
+          const { fallback } = await getLocalFallback();
+          const now = nowSecs();
+          const today = localTodayKey();
+          fallback.discipline_bypass = fallback.discipline_bypass || { date: "", used_today: 0, active_until: 0 };
+          if (isStart) {
+            if (fallback.discipline_bypass.date !== today) {
+              fallback.discipline_bypass.date = today;
+              fallback.discipline_bypass.used_today = 0;
+            }
+            if (fallback.discipline_bypass.active_until > now) {
+              sendResponse({ ok: false, error: "A 3-hour bypass is already active." });
+              return;
+            }
+            if (fallback.discipline_bypass.used_today >= 2) {
+              sendResponse({ ok: false, error: "Both 3-hour bypasses for today are used (2/2)." });
+              return;
+            }
+            fallback.discipline_bypass.used_today += 1;
+            fallback.discipline_bypass.active_until = now + 3 * 3600;
+          } else {
+            fallback.discipline_bypass.active_until = 0;
+          }
+          await saveLocalFallback(fallback);
+          const synthetic = buildSyntheticResp(fallback);
+          cachedServiceResp = synthetic;
+          await notifyYouTubeDisciplineChanged();
+          sendResponse({ ok: true, data: synthetic });
+        }
       } else if (msg.type === "GET_STATUS") {
-        const resp = await ensureCorpus100kLoaded();
-syncWithService(true);
+        await ensureCorpus100kLoaded();
+        const resp = await syncWithService(true);
         sendResponse({ ok: true, connected: serviceConnected, data: resp });
       } else if (msg.type === "ADD_STRICT_SITE") {
         const domain = normalizeDomain(msg.domain);
@@ -768,11 +946,10 @@ syncWithService(true);
   return true;
 });
 
-chrome.alarms.create(SYNC_ALARM, { periodInMinutes: 0.15 });
+chrome.alarms.create(SYNC_ALARM, { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === SYNC_ALARM) {
-    ensureCorpus100kLoaded();
-syncWithService(true);
+    ensureCorpus100kLoaded().then(() => syncWithService(true));
   }
 });
 

@@ -27,10 +27,10 @@ Instead of harshly killing apps or breaking pages with ugly DNS errors, LockIn a
   - Automatically blurs chosen distracting desktop apps (or `"All Other Apps"`) and blocks websites while the study app runs and for your set post-close cooldown.
 - **Native Windows Acrylic Blur Overlay (Reboot-Safe)**
   - Runs silently via a Windows Service (`ALFocusService`) + user-session overlay watchdog (`ALFocus.exe --overlay`) so desktop app blocking automatically survives restarts, fast startup, and logons with zero console windows.
-- **A/L Study Mode (Smart YouTube Filter)**
-  - Preloaded with GCE A/L keywords and trusted Sri Lankan & international channels for **Combined Maths, Physics, and ICT**.
+- **A/L Study Mode (Smart YouTube Filter & Video Discipline)**
+  - Preloaded with **118,000+ GCE A/L keywords** (English, Singlish & Sinhala) and trusted Sri Lankan & international channels for **Combined Maths, Physics, and ICT**, plus optional **Gemini multimodal thumbnail + description vision**.
   - Watching an A/L video activates the focus lock for your configured duration—blocking distracting sites, apps, YouTube Shorts, and non-A/L videos.
-  - Works **100% offline with keywords**, with an optional **Gemini API** fallback (`gemini-2.5-flash-lite` / `gemini-2.5-flash`) for ambiguous videos.
+  - **YouTube Video Finish Window & 5-Pause Limit:** Gives you `video length + 1 hour` to finish each study video (or triggers a **3-hour lockout** on that video) and limits pausing to **5 pauses max**. Need flexibility? Disable both limits for **3 hours (up to 2× per day)** from YouTube, the extension popup, or the dashboard.
 - **Strict Multi-Day Site/App Blocker & 5-Min Removal Cooldowns**
   - Lock distracting domains/apps for **1, 3, or 7 days** (unremovable until the timer ends).
   - Global A/L blocked sites (3-hour cooldown) and blocked apps (**5-minute cooldown**) prevent impulsive unblocking.
@@ -52,11 +52,11 @@ Instead of harshly killing apps or breaking pages with ugly DNS errors, LockIn a
 
 ## Quick Setup (Windows 10 / 11)
 
-### 1. Download the All-in-One Windows ZIP & Android APK (v1.8.5)
-1. **Windows:** Download **[`LockIn-v1.8.5-Windows.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-v1.8.5-Windows.zip)** from [Releases](../../releases) — extract and run `ALFocus-Setup.exe` as Administrator.
-2. **Android (Tablet & Phone):** Download **[`LockIn-Android-v1.8.5.apk`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Android-v1.8.5.apk)**, install it, grant Accessibility & Usage access, and tap **Auto-Find PC** on the same Wi-Fi (or switch to Standalone Mode).
+### 1. Download the All-in-One Windows ZIP & Android APK (v1.8.6)
+1. **Windows:** Download **[`LockIn-v1.8.6-Windows.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-v1.8.6-Windows.zip)** from [Releases](../../releases) — extract and run `ALFocus-Setup.exe` as Administrator.
+2. **Android (Tablet & Phone):** Download **[`LockIn-Android-v1.8.6.apk`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Android-v1.8.6.apk)**, install it, grant Accessibility & Usage access, and tap **Auto-Find PC** on the same Wi-Fi (or switch to Standalone Mode).
 
-*(Need only the browser extension? Download **[`LockIn-Extension-v1.8.5.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Extension-v1.8.5.zip)** directly.)*
+*(Need only the browser extension? Download **[`LockIn-Extension-v1.8.6.zip`](https://github.com/wmashr/lockin/releases/latest/download/LockIn-Extension-v1.8.6.zip)** directly.)*
 
 ### 2. Load the Chrome / Brave / Edge Extension
 1. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).

@@ -11,6 +11,11 @@ pub const APP_REMOVAL_COOLDOWN_SECS: u64 = 5 * 60; // 5 minutes
 pub const SITE_REMOVAL_COOLDOWN_SECS: u64 = 3 * 3600; // 3 hours
 pub const MEAL_BREAK_DURATION_SECS: u64 = 20 * 60; // 20 minutes
 pub const MEAL_BREAKS_PER_DAY: u8 = 3;
+pub const VIDEO_EXTRA_WINDOW_SECS: u64 = 3600; // +1 extra hour to finish a study video
+pub const VIDEO_LOCKOUT_SECS: u64 = 3 * 3600; // 3-hour lockout if not finished in time
+pub const VIDEO_MAX_PAUSES: u8 = 5; // Max 5 pauses allowed per study video
+pub const DISCIPLINE_BYPASS_SECS: u64 = 3 * 3600; // 3 hours bypass
+pub const DISCIPLINE_BYPASSES_PER_DAY: u8 = 2; // 2 times per day
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StrictBlockedSite {
@@ -156,6 +161,35 @@ pub struct MealBreakState {
     pub active_until: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DisciplineBypassState {
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub used_today: u8,
+    #[serde(default)]
+    pub active_until: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct VideoDisciplineRecord {
+    pub video_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub started_at: u64,
+    #[serde(default)]
+    pub duration_secs: u64,
+    #[serde(default)]
+    pub window_until: u64,
+    #[serde(default)]
+    pub lockout_until: u64,
+    #[serde(default)]
+    pub pauses_used: u8,
+    #[serde(default)]
+    pub completed: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppState {
     #[serde(default)]
@@ -179,6 +213,12 @@ pub struct AppState {
     /// Daily 20-minute meal breaks (max 3 per day) that temporarily unlock everything
     #[serde(default)]
     pub meal_break: MealBreakState,
+    /// Optional 3-hour × 2/day pass to temporarily disable YouTube finish-window & 5-pause limits
+    #[serde(default)]
+    pub discipline_bypass: DisciplineBypassState,
+    /// Per-video YouTube discipline state (videoId -> window/lockout/pauses)
+    #[serde(default)]
+    pub video_discipline: HashMap<String, VideoDisciplineRecord>,
     /// When false (default), Windows hosts is NOT modified so Chrome shows the pure blurred glassmorphism overlay
     /// without ERR_ADDRESS_INVALID. Toggle true only if you want hard DNS blocking across all browsers.
     #[serde(default)]
@@ -504,6 +544,8 @@ impl Default for AppState {
             al_study: AlStudyConfig::default(),
             locks: ActiveLocks::default(),
             meal_break: MealBreakState::default(),
+            discipline_bypass: DisciplineBypassState::default(),
+            video_discipline: HashMap::new(),
             strict_hosts_block: false,
             exam_date: default_exam_date(),
             daily_activity: BTreeMap::new(),
@@ -851,6 +893,133 @@ impl AppState {
 
     pub fn end_meal_break_early(&mut self) {
         self.meal_break.active_until = 0;
+    }
+
+    pub fn is_discipline_bypass_active(&self, now: u64) -> bool {
+        self.discipline_bypass.active_until > now || self.is_meal_break_active(now)
+    }
+
+    pub fn discipline_bypasses_left_today(&self) -> u8 {
+        let (today, _) = local_date_and_hour();
+        if self.discipline_bypass.date != today {
+            DISCIPLINE_BYPASSES_PER_DAY
+        } else {
+            DISCIPLINE_BYPASSES_PER_DAY.saturating_sub(self.discipline_bypass.used_today)
+        }
+    }
+
+    pub fn start_discipline_bypass(&mut self, now: u64) -> Result<u64, String> {
+        let (today, _) = local_date_and_hour();
+        if self.discipline_bypass.date != today {
+            self.discipline_bypass.date = today;
+            self.discipline_bypass.used_today = 0;
+        }
+        if self.discipline_bypass.active_until > now {
+            return Err("A 3-hour video limits bypass is already active.".to_string());
+        }
+        if self.discipline_bypass.used_today >= DISCIPLINE_BYPASSES_PER_DAY {
+            return Err("Both 3-hour video limits bypasses for today are used (2/2). Resets tomorrow.".to_string());
+        }
+        self.discipline_bypass.used_today += 1;
+        let until = now.saturating_add(DISCIPLINE_BYPASS_SECS);
+        self.discipline_bypass.active_until = until;
+        Ok(until)
+    }
+
+    pub fn end_discipline_bypass_early(&mut self) {
+        self.discipline_bypass.active_until = 0;
+    }
+
+    /// Evaluates or initializes a study video's finish window (`duration + 1h`) and 3h lockout.
+    pub fn check_video_discipline(
+        &mut self,
+        video_id: &str,
+        title: &str,
+        duration_secs: u64,
+        completed: bool,
+        now: u64,
+    ) -> VideoDisciplineRecord {
+        let vid = video_id.trim().to_string();
+        // Keep map bounded to latest 150 videos
+        if self.video_discipline.len() > 150 && !self.video_discipline.contains_key(&vid) {
+            if let Some(oldest_k) = self
+                .video_discipline
+                .iter()
+                .min_by_key(|(_, v)| v.started_at)
+                .map(|(k, _)| k.clone())
+            {
+                self.video_discipline.remove(&oldest_k);
+            }
+        }
+
+        // Default duration for live streams or unknown length = 2 hours (so window = 3h)
+        let eff_dur = if duration_secs >= 60 && duration_secs <= 12 * 3600 {
+            duration_secs
+        } else {
+            2 * 3600
+        };
+
+        let bypass = self.is_discipline_bypass_active(now);
+        let rec = self
+            .video_discipline
+            .entry(vid.clone())
+            .or_insert_with(|| VideoDisciplineRecord {
+                video_id: vid.clone(),
+                title: title.chars().take(100).collect(),
+                started_at: now,
+                duration_secs: eff_dur,
+                window_until: now.saturating_add(eff_dur).saturating_add(VIDEO_EXTRA_WINDOW_SECS),
+                lockout_until: 0,
+                pauses_used: 0,
+                completed: false,
+            });
+
+        if !title.is_empty() {
+            rec.title = title.chars().take(100).collect();
+        }
+        // Update window if real video duration arrives shortly after load and wasn't set accurately yet
+        if duration_secs >= 60 && rec.duration_secs != eff_dur && rec.lockout_until == 0 && !rec.completed {
+            rec.duration_secs = eff_dur;
+            rec.window_until = rec
+                .started_at
+                .saturating_add(eff_dur)
+                .saturating_add(VIDEO_EXTRA_WINDOW_SECS);
+        }
+
+        if completed {
+            rec.completed = true;
+            rec.lockout_until = 0;
+            return rec.clone();
+        }
+
+        // If a previous 3h lockout has finished, grant a fresh window & pause budget
+        if rec.lockout_until > 0 && now >= rec.lockout_until {
+            rec.started_at = now;
+            rec.window_until = now.saturating_add(eff_dur).saturating_add(VIDEO_EXTRA_WINDOW_SECS);
+            rec.lockout_until = 0;
+            rec.pauses_used = 0;
+            rec.completed = false;
+        } else if !bypass && !rec.completed && rec.lockout_until == 0 && rec.window_until > 0 && now > rec.window_until {
+            // Finish window expired without completing -> 3-hour lockout!
+            rec.lockout_until = now.saturating_add(VIDEO_LOCKOUT_SECS);
+        }
+
+        rec.clone()
+    }
+
+    /// Records a user pause on a study video (max 5 pauses allowed).
+    pub fn record_video_pause(&mut self, video_id: &str, now: u64) -> Option<VideoDisciplineRecord> {
+        let vid = video_id.trim();
+        if self.is_discipline_bypass_active(now) {
+            return self.video_discipline.get(vid).cloned();
+        }
+        if let Some(rec) = self.video_discipline.get_mut(vid) {
+            if rec.pauses_used < VIDEO_MAX_PAUSES {
+                rec.pauses_used += 1;
+            }
+            return Some(rec.clone());
+        }
+        None
     }
 
     pub fn is_app_focus_active(&self, now: u64) -> bool {
@@ -1548,5 +1717,26 @@ mod tests {
         st.start_meal_break(t0 + 50).unwrap(); // 3rd break
         st.end_meal_break_early();
         assert!(st.start_meal_break(t0 + 60).is_err()); // 4th break blocked!
+
+        // Video Discipline: duration + 1h window -> 3h lockout, 5-pause limit, 3h x 2/day bypass
+        let v0 = st.check_video_discipline("vid123", "Combined Maths Live", 3600, false, t0);
+        assert_eq!(v0.window_until, t0 + 7200); // 1h video + 1h extra = 2h
+        assert_eq!(v0.lockout_until, 0);
+        for _ in 0..5 {
+            st.record_video_pause("vid123", t0 + 100);
+        }
+        let v_p = st.record_video_pause("vid123", t0 + 110).unwrap();
+        assert_eq!(v_p.pauses_used, 5);
+        // Past 2h window without finishing -> 3-hour lockout
+        let v_exp = st.check_video_discipline("vid123", "Combined Maths Live", 3600, false, t0 + 7205);
+        assert_eq!(v_exp.lockout_until, t0 + 7205 + 3 * 3600);
+        // 3h x 2/day discipline bypass
+        let bp1 = st.start_discipline_bypass(t0 + 7210).unwrap();
+        assert_eq!(bp1, t0 + 7210 + 3 * 3600);
+        assert!(st.is_discipline_bypass_active(t0 + 7220));
+        st.end_discipline_bypass_early();
+        st.start_discipline_bypass(t0 + 7230).unwrap(); // 2nd bypass
+        st.end_discipline_bypass_early();
+        assert!(st.start_discipline_bypass(t0 + 7240).is_err()); // 3rd blocked!
     }
 }

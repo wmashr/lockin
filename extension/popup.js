@@ -34,7 +34,13 @@ function renderTimers() {
   document.getElementById("examDays").textContent = `${daysLeft} days`;
 
   const today = (st.daily_activity || {})[tKey] || {};
-  const todaySecs = Math.max(today.focus_secs || 0, (today.al_video_secs || 0) + (today.study_app_secs || 0));
+  const rawTodaySecs = Math.max(
+    today.focus_secs || 0,
+    (today.al_video_secs || 0) + (today.study_app_secs || 0) + (today.paper_secs || 0)
+  );
+  const todaySecs = st.deduct_distraction_time
+    ? Math.max(0, rawTodaySecs - (today.distraction_secs || 0))
+    : rawTodaySecs;
   document.getElementById("todayStudy").textContent = fmtShortHm(todaySecs);
 
   const alRem = Math.max(0, (locks.al_focus_until || 0) - now);
@@ -62,6 +68,30 @@ function renderTimers() {
     document.getElementById("mealTimer").textContent = "0 of 3 left today";
     mealBtn.textContent = "Used all 3 breaks today";
     mealBtn.disabled = true;
+  }
+
+  const bypassRem = Math.max(0, (st.discipline_bypass?.active_until || 0) - now);
+  const bypassLeft = statusData.discipline_bypasses_left_today ?? 2;
+  const bypassBtn = document.getElementById("btnDisciplineBypass");
+  const bypassTimer = document.getElementById("bypassTimer");
+  const bypassSub = document.getElementById("bypassSub");
+  if (bypassBtn && bypassTimer && bypassSub) {
+    if (bypassRem > 0) {
+      bypassTimer.textContent = "Off · " + fmt(bypassRem);
+      bypassSub.textContent = "Finish window & 5-pause limit temporarily disabled";
+      bypassBtn.textContent = "Re-enable Video Limits Now";
+      bypassBtn.disabled = false;
+    } else if (bypassLeft > 0) {
+      bypassTimer.textContent = `Limits Active (${bypassLeft}/2 left)`;
+      bypassSub.textContent = "+1h finish window (3h lockout) & max 5 pauses";
+      bypassBtn.textContent = `Disable Video Limits 3h (${bypassLeft}/2 left)`;
+      bypassBtn.disabled = false;
+    } else {
+      bypassTimer.textContent = "Limits Active (0/2 left)";
+      bypassSub.textContent = "Used both 3h bypasses today • resets tomorrow";
+      bypassBtn.textContent = "Used Both 3h Bypasses Today";
+      bypassBtn.disabled = true;
+    }
   }
 }
 
@@ -129,6 +159,22 @@ document.getElementById("btnMealBreak").addEventListener("click", async () => {
     const msgEl = document.getElementById("msg");
     msgEl.className = "msg err";
     msgEl.textContent = res?.error || "Meal break failed";
+  }
+});
+
+document.getElementById("btnDisciplineBypass")?.addEventListener("click", async () => {
+  if (!statusData) return;
+  const now = Math.floor(Date.now() / 1000);
+  const bypassRem = Math.max(0, (statusData.state?.discipline_bypass?.active_until || 0) - now);
+  const type = bypassRem > 0 ? "DISCIPLINE_BYPASS_END" : "DISCIPLINE_BYPASS_START";
+  const res = await chrome.runtime.sendMessage({ type });
+  if (res && res.ok) {
+    statusData = res.data;
+    renderTimers();
+  } else {
+    const msgEl = document.getElementById("msg");
+    msgEl.className = "msg err";
+    msgEl.textContent = res?.error || "Failed to update video limits";
   }
 });
 

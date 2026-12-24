@@ -10,6 +10,7 @@ const ALFOCUS_EXE: &[u8] = include_bytes!("../../alfocus-service/target/release/
 const EXT_FILES: &[(&str, &[u8])] = &[
     ("manifest.json", include_bytes!("../../extension/manifest.json")),
     ("defaults.js", include_bytes!("../../extension/defaults.js")),
+    ("al_keywords_100k.txt.gz", include_bytes!("../../extension/al_keywords_100k.txt.gz")),
     ("quotes_singlish.js", include_bytes!("../../extension/quotes_singlish.js")),
     ("blur_guard.js", include_bytes!("../../extension/blur_guard.js")),
     ("content_blocker.js", include_bytes!("../../extension/content_blocker.js")),
@@ -59,7 +60,7 @@ fn relaunch_as_admin() {
 
 fn main() {
     println!("==============================================");
-    println!("            LockIn — Setup v1.7.0             ");
+    println!("            LockIn — Setup v1.8.6             ");
     println!("   Combined Maths • Physics • ICT Edition     ");
     println!("==============================================\n");
 

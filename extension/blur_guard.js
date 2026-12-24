@@ -66,6 +66,13 @@
 
   function getReasonCopy(cfg) {
     const r = cfg.reason || "strict_lock";
+    if (r === "youtube_video_lockout") {
+      return {
+        label: "VIDEO WINDOW EXPIRED",
+        target: cfg.title || "Study Video",
+        sub: "Finish window (video length + 1 hour) ended. Wait 3 hours to rewatch, or use a 3h bypass (2x/day) in LockIn."
+      };
+    }
     if (r === "youtube_non_al") {
       return {
         label: "A/L STUDY LOCK",
@@ -350,7 +357,10 @@
     document.querySelectorAll("video, audio").forEach(m => {
       try {
         if (!m.paused) m.pause();
-        if (!m.muted) m.muted = true;
+        if (!m.muted) {
+          m.muted = true;
+          m.dataset.afMuted = "1";
+        }
       } catch (_) {}
     });
   }
@@ -462,6 +472,14 @@
     clearInterval(countdownTimer);
     countdownTimer = null;
     detachEventShields();
+    document.querySelectorAll("video, audio").forEach(m => {
+      try {
+        if (m.dataset && m.dataset.afMuted === "1") {
+          m.muted = false;
+          delete m.dataset.afMuted;
+        }
+      } catch (_) {}
+    });
     if (hostEl && hostEl.parentNode) {
       try { hostEl.remove(); } catch (_) {}
     }

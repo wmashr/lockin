@@ -1004,6 +1004,21 @@
           <input type="number" min="0" max="59" x-model.number="settingsForm.mins" class="w-12 bg-card rounded-lg py-1 text-center text-sm font-bold text-ink bdr outline-none">
           <span class="text-xs text-muted">m</span>
         </div>
+
+        <!-- YouTube Video Finish Window (+1h / 3h lockout) & 5-Pause Limit Bypass (3h x 2/day) -->
+        <div class="mt-4 rounded-2xl bg-shell p-4 bdr flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-extrabold text-ink">YouTube Study Video Limits (+1h Finish Window &amp; Max 5 Pauses)</div>
+            <div class="text-[11px] text-muted mt-0.5">Finish each study video within its duration + 1h (or wait 3h to rewatch), and max 5 pauses allowed. Need a break from both limits? Disable for 3h (2×/day).</div>
+          </div>
+          <button @click="toggleDisciplineBypass()" :disabled="disciplineBypassRem === 0 && disciplineBypassesLeft === 0"
+                  :class="disciplineBypassRem > 0 ? 'bg-amber-500 text-white hover:bg-amber-600' : 'bg-ink text-ink-inv hover:opacity-90'"
+                  class="px-4 py-2 rounded-full text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed tabular">
+            <span x-show="disciplineBypassRem > 0" x-text="'Limits Off ' + fmtDur(disciplineBypassRem) + ' · Re-enable'"></span>
+            <span x-show="disciplineBypassRem === 0 && disciplineBypassesLeft > 0" x-text="'Disable Limits 3h (' + disciplineBypassesLeft + '/2 left)'"></span>
+            <span x-show="disciplineBypassRem === 0 && disciplineBypassesLeft === 0">Bypass Used (0/2)</span>
+          </button>
+        </div>
       </div>
 
       <div class="bg-card rounded-[28px] p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] bdr">
@@ -1144,6 +1159,7 @@ function alFocusApp() {
     serverOffsetSecs: 0,
     online: false,
     mealBreaksLeft: 3,
+    disciplineBypassesLeft: 2,
     apps: [],
     globalSearch: '',
     globalSearchOpen: false,
@@ -1296,6 +1312,7 @@ function alFocusApp() {
       this.companionDevice = data.companion_device || this.companionDevice;
       this.companionLastSeen = data.companion_last_seen || this.companionLastSeen;
       this.mealBreaksLeft = data.meal_breaks_left_today ?? 3;
+      this.disciplineBypassesLeft = data.discipline_bypasses_left_today ?? 2;
       this.state = data.state;
       if (fillSettings) {
         const al = data.state.al_study || {};
@@ -1430,6 +1447,9 @@ function alFocusApp() {
     },
     get mealBreakRem() {
       return Math.max(0, (this.state.meal_break?.active_until || 0) - this.now);
+    },
+    get disciplineBypassRem() {
+      return Math.max(0, (this.state.discipline_bypass?.active_until || 0) - this.now);
     },
     get activeLockCount() {
       return (this.alFocusRem > 0 ? 1 : 0) + (this.appFocusRem > 0 ? 1 : 0);
@@ -1619,6 +1639,17 @@ function alFocusApp() {
         } else {
           this.applyData(await this.api('/api/meal-break/start', {}));
           this.showToast('20-minute Meal Break started.');
+        }
+      } catch (e) { this.showToast(e.message, true); }
+    },
+    async toggleDisciplineBypass() {
+      try {
+        if (this.disciplineBypassRem > 0) {
+          this.applyData(await this.api('/api/video-discipline/bypass/end', {}));
+          this.showToast('YouTube finish-window & 5-pause limits re-enabled.');
+        } else {
+          this.applyData(await this.api('/api/video-discipline/bypass/start', {}));
+          this.showToast('YouTube video limits disabled for 3 hours.');
         }
       } catch (e) { this.showToast(e.message, true); }
     },

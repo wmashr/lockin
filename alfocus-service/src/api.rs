@@ -2,7 +2,7 @@ use crate::hosts;
 use crate::procwatch::{self, DesktopWindowInfo};
 use crate::state::{
     matches_app_rule, save_state, AppState, ClockGuard, DailyActivity, DEFAULT_LOCK_DAYS,
-    SERVICE_PORT,
+    SERVICE_PORT, VIDEO_MAX_PAUSES,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -69,6 +69,9 @@ struct StateResponse {
     meal_break_active: bool,
     meal_break_remaining_secs: u64,
     meal_breaks_left_today: u8,
+    discipline_bypass_active: bool,
+    discipline_bypass_remaining_secs: u64,
+    discipline_bypasses_left_today: u8,
     state: AppState,
 }
 
@@ -146,6 +149,26 @@ struct VideoPulseReq {
     channel: Option<String>,
     subject_hint: Option<String>,
     secs: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct VideoDisciplineCheckReq {
+    video_id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    duration_secs: u64,
+    #[serde(default)]
+    completed: bool,
+}
+
+#[derive(Deserialize)]
+struct VideoPauseReq {
+    video_id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    duration_secs: u64,
 }
 
 #[derive(Deserialize)]
@@ -984,6 +1007,129 @@ fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
             let resp = build_state_response(&guard, ctx, now);
             send_json(&mut stream, 200, &resp);
         }
+        ("POST", "/api/video-discipline/bypass/start") => {
+            let now = ctx.clock.now();
+            ctx.last_overlay_heartbeat.store(now, Ordering::SeqCst);
+            let mut guard = ctx.state.lock().unwrap();
+            match guard.start_discipline_bypass(now) {
+                Ok(_) => {
+                    save_state(&ctx.state_path, &mut guard, now);
+                    let resp = build_state_response(&guard, ctx, now);
+                    send_json(&mut stream, 200, &resp);
+                }
+                Err(e) => send_error(&mut stream, 403, &e),
+            }
+        }
+        ("POST", "/api/video-discipline/bypass/end") => {
+            let now = ctx.clock.now();
+            ctx.last_overlay_heartbeat.store(now, Ordering::SeqCst);
+            let mut guard = ctx.state.lock().unwrap();
+            guard.end_discipline_bypass_early();
+            save_state(&ctx.state_path, &mut guard, now);
+            let resp = build_state_response(&guard, ctx, now);
+            send_json(&mut stream, 200, &resp);
+        }
+        ("POST", "/api/video-discipline/check") => {
+            match serde_json::from_str::<VideoDisciplineCheckReq>(&body_str) {
+                Ok(req) if !req.video_id.trim().is_empty() => {
+                    let now = ctx.clock.now();
+                    ctx.last_overlay_heartbeat.store(now, Ordering::SeqCst);
+                    let mut guard = ctx.state.lock().unwrap();
+                    let rec = guard.check_video_discipline(
+                        &req.video_id,
+                        &req.title,
+                        req.duration_secs,
+                        req.completed,
+                        now,
+                    );
+                    let bypass = guard.is_discipline_bypass_active(now);
+                    let bypass_rem = guard.discipline_bypass.active_until.saturating_sub(now);
+                    let bypasses_left = guard.discipline_bypasses_left_today();
+                    save_state(&ctx.state_path, &mut guard, now);
+                    send_json(
+                        &mut stream,
+                        200,
+                        &serde_json::json!({
+                            "now": now,
+                            "video_id": rec.video_id,
+                            "started_at": rec.started_at,
+                            "duration_secs": rec.duration_secs,
+                            "window_until": rec.window_until,
+                            "window_remaining_secs": rec.window_until.saturating_sub(now),
+                            "lockout_until": rec.lockout_until,
+                            "lockout_remaining_secs": rec.lockout_until.saturating_sub(now),
+                            "locked": !bypass && rec.lockout_until > now,
+                            "pauses_used": rec.pauses_used,
+                            "max_pauses": VIDEO_MAX_PAUSES,
+                            "pause_locked": !bypass && rec.pauses_used >= VIDEO_MAX_PAUSES,
+                            "completed": rec.completed,
+                            "bypass_active": bypass,
+                            "bypass_remaining_secs": bypass_rem,
+                            "bypasses_left_today": bypasses_left
+                        }),
+                    );
+                }
+                Ok(_) => send_error(&mut stream, 400, "Missing video_id"),
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
+        ("POST", "/api/video-discipline/pause") => {
+            match serde_json::from_str::<VideoPauseReq>(&body_str) {
+                Ok(req) if !req.video_id.trim().is_empty() => {
+                    let now = ctx.clock.now();
+                    ctx.last_overlay_heartbeat.store(now, Ordering::SeqCst);
+                    let mut guard = ctx.state.lock().unwrap();
+                    if !guard.video_discipline.contains_key(req.video_id.trim()) {
+                        guard.check_video_discipline(
+                            &req.video_id,
+                            &req.title,
+                            req.duration_secs,
+                            false,
+                            now,
+                        );
+                    }
+                    let rec = guard
+                        .record_video_pause(&req.video_id, now)
+                        .unwrap_or_else(|| {
+                            guard.check_video_discipline(
+                                &req.video_id,
+                                &req.title,
+                                req.duration_secs,
+                                false,
+                                now,
+                            )
+                        });
+                    let bypass = guard.is_discipline_bypass_active(now);
+                    let bypass_rem = guard.discipline_bypass.active_until.saturating_sub(now);
+                    let bypasses_left = guard.discipline_bypasses_left_today();
+                    save_state(&ctx.state_path, &mut guard, now);
+                    send_json(
+                        &mut stream,
+                        200,
+                        &serde_json::json!({
+                            "now": now,
+                            "video_id": rec.video_id,
+                            "started_at": rec.started_at,
+                            "duration_secs": rec.duration_secs,
+                            "window_until": rec.window_until,
+                            "window_remaining_secs": rec.window_until.saturating_sub(now),
+                            "lockout_until": rec.lockout_until,
+                            "lockout_remaining_secs": rec.lockout_until.saturating_sub(now),
+                            "locked": !bypass && rec.lockout_until > now,
+                            "pauses_used": rec.pauses_used,
+                            "max_pauses": VIDEO_MAX_PAUSES,
+                            "pause_locked": !bypass && rec.pauses_used >= VIDEO_MAX_PAUSES,
+                            "completed": rec.completed,
+                            "bypass_active": bypass,
+                            "bypass_remaining_secs": bypass_rem,
+                            "bypasses_left_today": bypasses_left
+                        }),
+                    );
+                }
+                Ok(_) => send_error(&mut stream, 400, "Missing video_id"),
+                Err(e) => send_error(&mut stream, 400, &format!("Bad JSON: {}", e)),
+            }
+        }
         ("POST", "/api/trigger/al-study") => {
             let req = serde_json::from_str::<TriggerAlReq>(&body_str).unwrap_or(TriggerAlReq {
                 title: None,
@@ -1016,6 +1162,7 @@ fn build_state_response(state: &AppState, ctx: &SharedContext, now: u64) -> Stat
     let app_rem = state.max_app_focus_until(now).saturating_sub(now);
     let al_rem = state.locks.al_focus_until.saturating_sub(now);
     let meal_rem = state.meal_break.active_until.saturating_sub(now);
+    let bypass_rem = state.discipline_bypass.active_until.saturating_sub(now);
     let warning = ctx.hosts_warning.lock().ok().and_then(|g| g.clone());
     let (comp_dev, comp_seen) = ctx
         .last_companion
@@ -1026,7 +1173,7 @@ fn build_state_response(state: &AppState, ctx: &SharedContext, now: u64) -> Stat
         .unwrap_or((None, 0));
     StateResponse {
         now,
-        service_version: "1.8.5",
+        service_version: "1.8.6",
         lan_ip: detect_primary_lan_ip(),
         companion_device: comp_dev,
         companion_last_seen: comp_seen,
@@ -1039,6 +1186,9 @@ fn build_state_response(state: &AppState, ctx: &SharedContext, now: u64) -> Stat
         meal_break_active: meal_rem > 0,
         meal_break_remaining_secs: meal_rem,
         meal_breaks_left_today: state.meal_breaks_left_today(),
+        discipline_bypass_active: state.is_discipline_bypass_active(now),
+        discipline_bypass_remaining_secs: bypass_rem,
+        discipline_bypasses_left_today: state.discipline_bypasses_left_today(),
         state: state.clone(),
     }
 }

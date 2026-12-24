@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LockIn — A/L Focus Guard",
-  "version": "1.8.5",
+  "version": "1.8.6",
   "description": "3-day strict website blocker, app-triggered focus lock, pure glassmorphism blur overlay, 2nd-shy analytics, 5s YouTube pause gate, and YouTube A/L Study Mode (Combined Maths, Physics & ICT).",
   "permissions": [
     "storage",
@@ -45,7 +45,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["blocked.html", "blocked.js", "quotes_singlish.js"],
+      "resources": ["blocked.html", "blocked.js", "quotes_singlish.js", "al_keywords_100k.txt.gz"],
       "matches": ["<all_urls>"]
     }
   ]
