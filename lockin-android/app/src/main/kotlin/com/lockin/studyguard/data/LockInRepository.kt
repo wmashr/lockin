@@ -771,6 +771,65 @@ class LockInRepository(private val context: Context) {
         }
     }
 
+    private val geminiVideoCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, String>>()
+
+    suspend fun classifyYoutubeScreenWithGemini(screenText: String): Pair<Boolean, String>? {
+        val st = _state.value
+        val apiKey = st.alStudy.geminiApiKey.trim()
+        if (apiKey.isBlank()) return null
+        val snippet = screenText.trim().take(900)
+        if (snippet.length < 10) return null
+        val cacheKey = snippet.take(120).lowercase()
+        geminiVideoCache[cacheKey]?.let { return it }
+
+        val model = st.alStudy.geminiModel.ifBlank { "gemini-2.5-flash-lite" }
+        val prompt = """
+            You are a study classifier for a Sri Lankan GCE A/L student taking Combined Maths, Physics, and ICT.
+            Below is the visible title, channel, and description from a YouTube video or live stream.
+            Determine if it is related to Combined Maths, Physics, ICT, Programming/CS, or GCE A/L exam revision/live class.
+            Text: $snippet
+            Reply strictly with ONE code: YES:combined_maths, YES:physics, YES:ict, YES:general_al, or NO.
+        """.trimIndent()
+
+        return runCatching {
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+            val bodyObj = JSONObject().put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                )
+            )
+            val req = Request.Builder()
+                .url(url)
+                .post(bodyObj.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val txt = resp.body?.string().orEmpty()
+                val raw = JSONObject(txt)
+                    .getJSONArray("candidates")
+                    .getJSONObject(0)
+                    .getJSONObject("content")
+                    .getJSONArray("parts")
+                    .getJSONObject(0)
+                    .getString("text")
+                    .trim()
+                    .uppercase()
+                val isYes = raw.startsWith("YES")
+                val subj = when {
+                    raw.contains("COMBINED_MATHS") || raw.contains("MATH") -> "combined_maths"
+                    raw.contains("PHYSICS") -> "physics"
+                    raw.contains("ICT") -> "ict"
+                    else -> "general_al"
+                }
+                val res = isYes to subj
+                if (geminiVideoCache.size > 200) geminiVideoCache.clear()
+                geminiVideoCache[cacheKey] = res
+                res
+            }
+        }.getOrNull()
+    }
+
     suspend fun runGeminiDailyReview(tone: String): Result<String> {
         val st = _state.value
         val apiKey = st.alStudy.geminiApiKey.trim()

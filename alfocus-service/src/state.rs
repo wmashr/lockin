@@ -1282,9 +1282,19 @@ impl AppState {
     }
 
     pub fn record_al_video_pulse(&mut self, title: &str, channel: &str, secs: u64) {
+        self.record_al_video_pulse_with_hint(title, channel, "", secs);
+    }
+
+    pub fn record_al_video_pulse_with_hint(&mut self, title: &str, channel: &str, subject_hint: &str, secs: u64) {
         let clamped = secs.min(60);
         let combined = format!("{} {}", title, channel);
-        let subject = classify_subject(&combined);
+        let subject = match subject_hint.trim().to_lowercase().as_str() {
+            "combined_maths" | "maths" => "combined_maths",
+            "physics" => "physics",
+            "ict" => "ict",
+            "general_al" => "general_al",
+            _ => classify_subject(&combined),
+        };
         let clean_title: String = title.trim().chars().take(90).collect();
         let (entry, hour) = self.today_entry_mut();
         entry.al_video_secs = entry.al_video_secs.saturating_add(clamped);

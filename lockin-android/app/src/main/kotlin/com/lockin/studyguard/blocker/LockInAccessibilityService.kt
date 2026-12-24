@@ -186,20 +186,29 @@ class LockInAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Auto-trigger A/L Study Mode if watching a Physics, ICT, or Combined Maths video (118,000+ keywords!)
+        // Auto-trigger A/L Study Mode if watching a Physics, ICT, or Combined Maths video or LIVE stream (118,000+ keywords + Gemini fallback!)
         // (Time is only counted in LockInMonitorService while audio/video is genuinely PLAYING!)
         if (state.alStudy.detectYoutubeAlVideos && !isShortsVisible) {
-            val textBlob = collectedText.toString()
+            val textBlob = collectedText.toString().trim()
             val matchedReason = com.lockin.studyguard.data.AlKeywordCorpus.findMatch(
                 text = textBlob,
                 customKeywords = state.alStudy.keywords,
                 whitelistedChannels = state.alStudy.whitelistedChannels,
             )
             if (matchedReason != null) {
-                val snippet = textBlob.trim().take(80)
+                val snippet = textBlob.take(90)
                 ActiveEngagementTracker.markAlVideoConfirmed(snippet)
                 scope.launch {
                     app.repository.startAlStudyFocus("YouTube A/L · $matchedReason")
+                }
+            } else if (state.alStudy.geminiApiKey.isNotBlank() && textBlob.length >= 16) {
+                scope.launch {
+                    val aiRes = app.repository.classifyYoutubeScreenWithGemini(textBlob)
+                    if (aiRes != null && aiRes.first) {
+                        val snippet = "${aiRes.second} · ${textBlob.take(70)}"
+                        ActiveEngagementTracker.markAlVideoConfirmed(snippet)
+                        app.repository.startAlStudyFocus("YouTube A/L · ${aiRes.second}")
+                    }
                 }
             }
         }

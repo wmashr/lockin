@@ -144,6 +144,7 @@ struct PaperStudyReq {
 struct VideoPulseReq {
     title: Option<String>,
     channel: Option<String>,
+    subject_hint: Option<String>,
     secs: Option<u64>,
 }
 
@@ -838,13 +839,15 @@ fn handle_connection(mut stream: TcpStream, ctx: &SharedContext) {
             let req = serde_json::from_str::<VideoPulseReq>(&body_str).unwrap_or(VideoPulseReq {
                 title: None,
                 channel: None,
+                subject_hint: None,
                 secs: Some(15),
             });
             let now = ctx.clock.now();
             let mut guard = ctx.state.lock().unwrap();
             let title = req.title.as_deref().unwrap_or("");
             let channel = req.channel.as_deref().unwrap_or("");
-            guard.record_al_video_pulse(title, channel, req.secs.unwrap_or(15));
+            let hint = req.subject_hint.as_deref().unwrap_or("");
+            guard.record_al_video_pulse_with_hint(title, channel, hint, req.secs.unwrap_or(15));
             // Keep A/L post-close lock anchored while watching so full duration counts down AFTER closing the video
             let src = if !channel.is_empty() {
                 format!("{} ({})", title, channel)
@@ -1023,7 +1026,7 @@ fn build_state_response(state: &AppState, ctx: &SharedContext, now: u64) -> Stat
         .unwrap_or((None, 0));
     StateResponse {
         now,
-        service_version: "1.8.4",
+        service_version: "1.8.5",
         lan_ip: detect_primary_lan_ip(),
         companion_device: comp_dev,
         companion_last_seen: comp_seen,

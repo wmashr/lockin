@@ -381,8 +381,58 @@ function checkHostnameBlocked(hostname, resp) {
   };
 }
 
+async function fetchYouTubeOembedFallback(videoId) {
+  if (!videoId) return null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const r = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent("https://www.youtube.com/watch?v=" + videoId)}&format=json`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const j = await r.json();
+    return {
+      title: (j.title || "").trim(),
+      author: (j.author_name || "").trim(),
+      thumbnail: (j.thumbnail_url || "").trim()
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function fetchThumbnailBase64(videoId, preferredUrl) {
+  const candidates = [];
+  if (preferredUrl) candidates.push(preferredUrl);
+  if (videoId) {
+    candidates.push(`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`);
+    candidates.push(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
+  }
+  for (const url of candidates) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const r = await fetch(url, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!r.ok) continue;
+      const buf = await r.arrayBuffer();
+      if (!buf || buf.byteLength < 1000 || buf.byteLength > 2 * 1024 * 1024) continue;
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      return btoa(binary);
+    } catch (_) {}
+  }
+  return null;
+}
+
 async function classifyWithGemini(videoInfo, apiKey, model) {
-  if (!apiKey) return { isAl: false, reason: "No API key" };
+  if (!apiKey) return { isAl: false, subjectHint: "", reason: "No API key" };
 
   const { videoCache } = await getLocalFallback();
   if (videoInfo.videoId && videoCache[videoInfo.videoId]) {
@@ -391,33 +441,67 @@ async function classifyWithGemini(videoInfo, apiKey, model) {
 
   const chosenModel = model || "gemini-2.5-flash-lite";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  // Multimodal check: send YouTube video THUMBNAIL image + title + channel + full description!
+  // Crucial for Sri Lankan Combined Maths / Physics / ICT live classes with Sinhala graphic thumbnails or vague titles ("Day 05 Live").
+  const thumbBase64 = await fetchThumbnailBase64(videoInfo.videoId, videoInfo.thumbnailUrl);
+
   const prompt =
-    `You are a strict study filter for a Sri Lankan GCE A/L student taking Combined Maths, Physics, and ICT.\n` +
-    `Determine if this YouTube video is genuinely educational/exam-prep for A/L (Combined Maths, Physics, ICT, Programming/CS/Networking/Databases, or GCE A/L exam revision/past papers).\n` +
+    `You are a study classifier for a Sri Lankan GCE A/L student studying Combined Maths (Pure & Applied), Physics, and ICT.\n` +
+    `Inspect the video title, channel, full description, AND the attached video thumbnail image (check for whiteboards, Sinhala/English A/L text, math equations, graphs, circuits, code, past paper numbers, or Sri Lankan tuition teacher banners).\n` +
+    `Determine if this video or live class is genuinely educational/study-related for Combined Maths, Physics, ICT, Programming/CS, or GCE A/L exam prep.\n` +
     `Title: ${videoInfo.title || ""}\n` +
     `Channel: ${videoInfo.channel || ""}\n` +
-    `Description snippet: ${(videoInfo.description || "").slice(0, 300)}\n` +
-    `Reply ONLY with YES or NO.`;
+    `Live Stream: ${videoInfo.isLive ? "YES" : "NO"}\n` +
+    `Description & Hashtags: ${(videoInfo.description || "").slice(0, 900)}\n` +
+    `Reply strictly with ONE of these exact codes:\n` +
+    `- YES:combined_maths\n` +
+    `- YES:physics\n` +
+    `- YES:ict\n` +
+    `- YES:general_al\n` +
+    `- NO`;
+
+  const parts = [{ text: prompt }];
+  if (thumbBase64) {
+    parts.push({
+      inline_data: {
+        mime_type: "image/jpeg",
+        data: thumbBase64
+      }
+    });
+  }
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 8000);
     const r = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 8, temperature: 0 }
+        contents: [{ role: "user", parts }],
+        generationConfig: { maxOutputTokens: 20, temperature: 0 }
       }),
       signal: controller.signal
     });
     clearTimeout(timer);
-    if (!r.ok) return { isAl: false, reason: `Gemini HTTP ${r.status}` };
+    if (!r.ok) return { isAl: false, subjectHint: "", reason: `Gemini HTTP ${r.status}` };
     const j = await r.json();
-    const text = (j.candidates?.[0]?.content?.parts?.[0]?.text || "").trim().toUpperCase();
+    const rawText = (j.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+    const upper = rawText.toUpperCase();
+    const isYes = upper.startsWith("YES");
+    let subjectHint = "";
+    if (isYes) {
+      if (upper.includes("COMBINED_MATHS") || upper.includes("MATH")) subjectHint = "combined_maths";
+      else if (upper.includes("PHYSICS")) subjectHint = "physics";
+      else if (upper.includes("ICT")) subjectHint = "ict";
+      else subjectHint = "general_al";
+    }
     const result = {
-      isAl: text.startsWith("YES"),
-      reason: text.startsWith("YES") ? `Gemini (${chosenModel})` : "Gemini: Not A/L",
+      isAl: isYes,
+      subjectHint,
+      reason: isYes
+        ? `Gemini${thumbBase64 ? " Vision+Thumbnail" : ""} (${subjectHint || "A/L"})`
+        : "Gemini: Not A/L",
       ts: nowSecs()
     };
 
@@ -431,7 +515,7 @@ async function classifyWithGemini(videoInfo, apiKey, model) {
     }
     return result;
   } catch (e) {
-    return { isAl: false, reason: "Gemini timeout/error" };
+    return { isAl: false, subjectHint: "", reason: "Gemini timeout/error" };
   }
 }
 
@@ -494,19 +578,33 @@ syncWithService(true);
     };
   }
 
+  // If DOM hadn't loaded channel/title yet (common on /live/ streams!), enrich via YouTube oEmbed!
+  let effTitle = msg.title || "";
+  let effChannel = msg.channel || "";
+  let effThumb = msg.thumbnailUrl || "";
+  if (msg.videoId && (!effChannel || !effTitle || effTitle.toLowerCase() === "youtube")) {
+    const oembed = await fetchYouTubeOembedFallback(msg.videoId);
+    if (oembed) {
+      if (!effTitle || effTitle.toLowerCase() === "youtube") effTitle = oembed.title;
+      if (!effChannel) effChannel = oembed.author;
+      if (!effThumb) effThumb = oembed.thumbnail;
+    }
+  }
+
   const kwResult = await matchAlKeywords(
-    msg.title,
-    msg.channel,
+    effTitle,
+    effChannel,
     msg.description,
     alCfg.keywords || ALFOCUS_DEFAULT_KEYWORDS,
     alCfg.whitelisted_channels || ALFOCUS_DEFAULT_CHANNELS
   );
 
   if (kwResult.matched) {
-    resp = await triggerAlStudyLock(msg.title, msg.channel);
+    resp = await triggerAlStudyLock(effTitle, effChannel);
     return {
       action: "ALLOW_AL",
       matchedBy: kwResult.reason,
+      subjectHint: "",
       alFocusActive: resp.al_focus_active,
       until: resp.state.locks.al_focus_until,
       remainingSecs: resp.al_focus_remaining_secs
@@ -514,12 +612,14 @@ syncWithService(true);
   }
 
   if (alCfg.use_gemini_api && alCfg.gemini_api_key) {
-    const aiResult = await classifyWithGemini(msg, alCfg.gemini_api_key, alCfg.gemini_model);
+    const enrichedMsg = { ...msg, title: effTitle, channel: effChannel, thumbnailUrl: effThumb };
+    const aiResult = await classifyWithGemini(enrichedMsg, alCfg.gemini_api_key, alCfg.gemini_model);
     if (aiResult.isAl) {
-      resp = await triggerAlStudyLock(msg.title, msg.channel);
+      resp = await triggerAlStudyLock(effTitle, effChannel);
       return {
         action: "ALLOW_AL",
         matchedBy: aiResult.reason,
+        subjectHint: aiResult.subjectHint || "",
         alFocusActive: resp.al_focus_active,
         until: resp.state.locks.al_focus_until,
         remainingSecs: resp.al_focus_remaining_secs
@@ -594,6 +694,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             body: JSON.stringify({
               title: msg.title || "",
               channel: msg.channel || "",
+              subject_hint: msg.subjectHint || "",
               secs: msg.secs || 15
             })
           });

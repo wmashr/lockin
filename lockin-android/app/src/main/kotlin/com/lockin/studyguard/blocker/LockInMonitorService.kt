@@ -167,14 +167,16 @@ class LockInMonitorService : Service() {
                         repo.triggerLocalAppFocus(fgPkg, now)
                     }
 
-                    // Check if YouTube is ACTUALLY PLAYING (audio active + foreground + A/L video)
+                    // Check if YouTube is ACTUALLY PLAYING (audio active + foreground + confirmed A/L video/live stream)
                     val isYoutube = fgPkg == "com.google.android.youtube" || fgPkg == "app.revanced.android.youtube"
                     if (isYoutube && audioPlaying) {
                         val alModeActive = LockEngine.effectiveAlFocusRemaining(state, now) > 0L
-                        if (ActiveEngagementTracker.hasRecentAlVideo() || alModeActive || triggerRule != null) {
+                        if (ActiveEngagementTracker.hasRecentAlVideo(windowMs = 600_000L) || alModeActive || triggerRule != null) {
                             playingYoutubeAlTitle = ActiveEngagementTracker.lastConfirmedAlVideoTitle
                                 .ifBlank { state.locks.alFocusSource }
                                 .ifBlank { "A/L Study Video" }
+                            // Keep A/L Study lock anchored while playing so full duration counts down AFTER closing YouTube
+                            repo.startAlStudyFocus(playingYoutubeAlTitle)
                         }
                     } else if (triggerRule != null || ActiveEngagementTracker.isLikelyPdfOrStudyReader(fgPkg, label)) {
                         // Count PDF / Study app ONLY if the user genuinely scrolled, tapped, or wrote within the last 60s!
